@@ -1,0 +1,392 @@
+<script lang="ts">
+  import { app } from '../stores.svelte';
+  import { SAMPLE_PUZZLES } from '../sample';
+  import {
+    isTauri,
+    pickFile,
+    importPack,
+    importCourse,
+    deletePack,
+    formatBytes,
+  } from '../backend';
+
+  async function addPack(): Promise<void> {
+    const source = await pickFile('pack');
+    if (!source) return;
+    app.libraryBusy = true;
+    app.libraryError = null;
+    try {
+      const pack = await importPack(source);
+      app.notify(`Installed ${pack.name}`);
+      await app.loadLibrary();
+    } catch (error) {
+      app.libraryError = String(error);
+      app.notify('That file is not a puzzle pack');
+    } finally {
+      app.libraryBusy = false;
+    }
+  }
+
+  async function removePack(path: string): Promise<void> {
+    if (!confirm('Remove this pack from the library?')) return;
+    try {
+      await deletePack(path);
+      await app.loadLibrary();
+      app.notify('Pack removed');
+    } catch (error) {
+      app.libraryError = String(error);
+    }
+  }
+
+  async function addCourse(): Promise<void> {
+    const source = await pickFile('pgn');
+    if (!source) return;
+    app.libraryBusy = true;
+    app.libraryError = null;
+    try {
+      const course = await importCourse(source);
+      app.notify(`Imported ${course.name}`);
+      await app.loadLibrary();
+    } catch (error) {
+      app.libraryError = String(error);
+      app.notify('Could not import that PGN');
+    } finally {
+      app.libraryBusy = false;
+    }
+  }
+
+  function exportProgress(): void {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: app.settings,
+      progress: app.progress,
+      history: app.history,
+      cycles: app.cycles,
+      streakDays: app.streakDays,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `woodpecker-progress-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importProgress(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text()) as {
+        settings?: typeof app.settings;
+        progress?: typeof app.progress;
+        history?: typeof app.history;
+        cycles?: typeof app.cycles;
+        streakDays?: string[];
+      };
+      if (data.settings) app.settings = { ...app.settings, ...data.settings };
+      if (data.progress) app.progress = data.progress;
+      if (data.history) app.history = data.history;
+      if (data.cycles) app.cycles = data.cycles;
+      if (data.streakDays) app.streakDays = data.streakDays;
+      app.save();
+      app.notify('Progress imported');
+    } catch {
+      app.notify('That file is not a progress export');
+    } finally {
+      input.value = '';
+    }
+  }
+
+  function resetProgress(): void {
+    if (!confirm('Delete all attempts, sessions, cycles and reviews on this device?')) return;
+    app.progress = {};
+    app.history = [];
+    app.cycles = [];
+    app.streakDays = [];
+    app.session = null;
+    app.summary = null;
+    app.save();
+    app.notify('Progress cleared');
+  }
+
+  function clearCycles(): void {
+    if (!confirm('Delete the cycle history? Attempt times and reviews are kept.')) return;
+    app.cycles = [];
+    app.save();
+    app.notify('Cycle history cleared');
+  }
+
+  function clearSession(): void {
+    app.abandon();
+    app.notify('Session discarded');
+  }
+</script>
+
+<section class="stack">
+  <header>
+    <h1 class="screen-title">Settings</h1>
+    <p class="screen-sub">Training rules, board feel and data.</p>
+  </header>
+
+  <div class="card stack">
+    <h2 class="section">Answer mode</h2>
+    <div class="modes">
+      <button
+        class="mode"
+        class:active={app.settings.mode === 'full'}
+        onclick={() => ((app.settings.mode = 'full'), app.save())}
+      >
+        <strong>Full line</strong>
+        <span class="muted">Play every solver move. The default — stricter and closer to real calculation.</span>
+      </button>
+      <button
+        class="mode"
+        class:active={app.settings.mode === 'key'}
+        onclick={() => ((app.settings.mode = 'key'), app.save())}
+      >
+        <strong>Key move</strong>
+        <span class="muted">Play the first move, then watch the rest. The book's own scoring.</span>
+      </button>
+    </div>
+
+    <label class="switch">
+      <span>Show timer</span>
+      <input
+        type="checkbox"
+        checked={app.settings.showTimer}
+        onchange={(e) => {
+          app.settings.showTimer = e.currentTarget.checked;
+          app.save();
+        }}
+      />
+    </label>
+    <label class="switch">
+      <span>Sounds</span>
+      <input
+        type="checkbox"
+        checked={app.settings.sound}
+        onchange={(e) => {
+          app.settings.sound = e.currentTarget.checked;
+          app.save();
+        }}
+      />
+    </label>
+
+    <label class="stack range">
+      <span>Animation: {app.settings.animationMs} ms</span>
+      <input
+        type="range"
+        min="0"
+        max="400"
+        step="20"
+        value={app.settings.animationMs}
+        oninput={(e) => {
+          app.settings.animationMs = Number(e.currentTarget.value);
+          app.save();
+        }}
+      />
+    </label>
+
+    <label class="stack range">
+      <span>Auto-next: {app.settings.autoNextMs} ms</span>
+      <input
+        type="range"
+        min="0"
+        max="3000"
+        step="100"
+        value={app.settings.autoNextMs}
+        oninput={(e) => {
+          app.settings.autoNextMs = Number(e.currentTarget.value);
+          app.save();
+        }}
+      />
+    </label>
+  </div>
+
+  <div class="card stack">
+    <h2 class="section">Woodpecker cycles</h2>
+    <p class="muted small">
+      Cycle 1 aims at 12 s per position. Later passes aim at
+      {Math.round(app.settings.cycleFactor * 100)}% of the previous cycle time, never below 3 s per
+      position, so each cycle has to be faster than the last.
+    </p>
+    <label class="stack range">
+      <span>Next-cycle target: {Math.round(app.settings.cycleFactor * 100)}% of the last cycle</span>
+      <input
+        type="range"
+        min="0.4"
+        max="1"
+        step="0.05"
+        value={app.settings.cycleFactor}
+        oninput={(e) => {
+          app.settings.cycleFactor = Number(e.currentTarget.value);
+          app.save();
+        }}
+      />
+    </label>
+    <p class="muted small">
+      The book halves the time; 60% is gentler for long chapters. Targets are set when a cycle
+      starts, so changing this never moves an existing goal.
+    </p>
+  </div>
+
+  <div class="card stack">
+    <h2 class="section">Data</h2>
+    <p class="muted">
+      {#if app.packs.length > 0}
+        Training from {app.packs[0].name}. Progress lives in this device's local storage.
+      {:else}
+        Built-in sample: {SAMPLE_PUZZLES.length} CC0 Lichess puzzles. Progress lives in this
+        device's local storage.
+      {/if}
+    </p>
+
+    {#if isTauri}
+      <div class="library">
+        <h3>Puzzle packs</h3>
+        {#if app.packs.length === 0}
+          <p class="muted small">No packs installed. Build one with <code>wt pack build</code>.</p>
+        {:else}
+          <ul>
+            {#each app.packs as pack (pack.path)}
+              <li>
+                <span>{pack.name}</span>
+                <span class="muted">{pack.puzzles.toLocaleString()} puzzles &middot; {formatBytes(pack.bytes)}</span>
+                <button class="link" onclick={() => removePack(pack.path)}>Remove</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <button class="btn" onclick={addPack} disabled={app.libraryBusy}>Import a pack…</button>
+      </div>
+
+      <div class="library">
+        <h3>Courses</h3>
+        {#if app.courses.length === 0}
+          <p class="muted small">No courses imported.</p>
+        {:else}
+          <ul>
+            {#each app.courses as course (course.path)}
+              <li>
+                <span>{course.name}</span>
+                <span class="muted">{course.exercises.toLocaleString()} exercises &middot; {formatBytes(course.bytes)}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <button class="btn" onclick={addCourse} disabled={app.libraryBusy}>Import a PGN course…</button>
+        {#if app.libraryError}
+          <p class="muted small error">{app.libraryError}</p>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="row">
+      <button class="btn" onclick={exportProgress}>Export progress</button>
+      <label class="btn ghost file">
+        Import progress
+        <input type="file" accept="application/json" onchange={importProgress} />
+      </label>
+      <button class="btn ghost" onclick={clearSession}>Discard session</button>
+      <button class="btn ghost" onclick={clearCycles} disabled={app.cycles.length === 0}>
+        Clear cycle history
+      </button>
+      <button class="btn danger" onclick={resetProgress}>Clear all data</button>
+    </div>
+  </div>
+
+  <div class="card stack">
+    <h2 class="section">About</h2>
+    <p class="muted">
+      Woodpecker Trainer v0.1 · GPL-3.0-or-later. Puzzle sample from the
+      <a href="https://lichess.org" target="_blank" rel="noreferrer">Lichess</a> open puzzle database
+      (CC0). The Woodpecker Method book is copyright Quality Chess; PGN courses are imported locally
+      and never redistributed.
+    </p>
+    <p class="muted">Built with Svelte, Tauri and shakmaty.</p>
+  </div>
+</section>
+
+<style>
+  .section {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .modes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+  }
+
+  .mode {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: left;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 13px;
+  }
+
+  .mode.active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .range span {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .file {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .library h3 {
+    margin: 0 0 6px;
+    font-size: 14px;
+  }
+
+  .library ul {
+    list-style: none;
+    margin: 0 0 10px;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+
+  .library li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  .library li span:first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .error {
+    color: var(--danger, #ff6b6b);
+  }
+
+  .file input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+</style>

@@ -1,0 +1,385 @@
+# Woodpecker Trainer — Product & Technical Plan
+
+Working title: **Woodpecker Trainer** (rename later)
+Status: in development · 2026-11-19
+
+---
+
+## 1. Input recon (verified on this machine)
+
+### Lichess puzzle database
+
+| Property | Value |
+|---|---|
+| File | `C:\Users\mahmm\AppData\Roaming\org.encroissant.app\puzzles\Lichess Puzzles 2026.db3` |
+| Size | 1.09 GB |
+| Format | SQLite 3 (the En Croissant puzzle DB, derived from Lichess CC0 data) |
+| Puzzles | 5,751,400 |
+| Themes | 70 |
+| Theme links | 26,056,919 (~4.5 per puzzle) |
+| Rating range | 399 – 3317 |
+
+Schema: `puzzles(id, fen, moves, rating, rating_deviation, popularity, nb_plays)`,
+`themes(id, name)`, `puzzle_themes(puzzle_id, theme_id)`.
+
+Semantics confirmed by replaying puzzles: `moves` is a UCI sequence.
+`moves[0]` is the **opponent's setup move** (played automatically, by the side to move in `fen`);
+the solver plays the opposite side starting at `moves[1]`. 2,000 sampled setup moves were all legal.
+
+Performance on the original file: a theme + rating-window query takes ~0.4–0.8 s.
+Fine for prefetching, too slow to feel instant → we build our own indexed packs.
+
+### Woodpecker Method PGN
+
+| Property | Value |
+|---|---|
+| File | `D:\Chess\PGNs\Tactics\The Woodpecker Method (September 2024).pgn` |
+| Size | 740 KB |
+| Games / chapters | 1,168 |
+| Chapters with a FEN (trainable positions) | 1,145 |
+| Informational chapters (no FEN) | 23 |
+| Exercise sections | Easy 222 · Intermediate 763 · Advanced 144 = **1,129** (book says 1,128 — one extra to reconcile) |
+| Legal-move / FEN validation | 100% clean (all 1,145 parsed with python-chess, zero illegal moves) |
+| Average solution length | 6.3 plies (max 31) |
+| Positions ending in mate | 128 |
+| Checkmark (`✔`) present on mainline | 943 games |
+| Checkmark noisy (inside variations / multiple) | 23+ games |
+| Key move before end of line | 242 games |
+
+**Important:** the `✔` marker is not a reliable "key move" index — it appears after forced continuations and inside alternative branches.
+The importer will therefore default to *first move = answer*, and store the full mainline plus comments/variations for review.
+The book itself scores only the first move ("Finding the correct first move always gives one point"), which matches this design.
+
+Chapter map:
+1. Introduction (3 FEN examples)
+2. Summary of Tactical Motifs (13 FEN examples)
+3. Instructions
+4. Easy Exercises — 222
+5.1–5.3 Intermediate Exercises I — 50/50/154
+6.1–6.2 Intermediate Exercises I — 50/205
+7. Intermediate Exercises III — 254
+8. Advanced Exercises — 144
+
+### Benchmark: Kihon (from its Play Store listing)
+
+Worth copying: one set per day, cycle target times, belts/stripes, five branches (Vision / Calculation / Mating / Defence / Endgame),
+placement test, speed rounds, streak with rest days, 1/3/7-day spaced review, daily quests, pattern album, offline-first, no account, one-time price.
+
+Worth beating: deep per-motif analytics, real desktop/web ergonomics, import of *any* PGN book, and the actual Woodpecker book sets.
+
+---
+
+## 2. Product definition
+
+An offline-first tactics trainer built on three pillars:
+
+1. **Lichess library** — 5.7M CC0 puzzles, filtered by rating, motif, phase and length; adaptive sessions, themed drills, spaced review.
+2. **Woodpecker courses** — the book's 1,129 positions (and any imported PGN) trained in cycles with target times, per-cycle history and mistake queues.
+3. **Pattern Lab** — motif-level analytics: what you miss, how fast you see it, and drill sets built from your weaknesses.
+
+Everything works without an account. Progress is local; export/import is a JSON or SQLite file.
+
+---
+
+## 3. Platform strategy
+
+One UI codebase, one Rust core, three shells.
+
+```
+                    ┌───────────────────────────────┐
+                    │  Svelte 5 + TypeScript UI     │
+                    │  (board, trainer, stats)      │
+                    └──────────────┬────────────────┘
+                                   │  AppApi (typed)
+              ┌────────────────────┼────────────────────┐
+              │                    │                    │
+      ┌───────▼────────┐  ┌────────▼─────────┐  ┌───────▼──────────┐
+      │ Tauri (desktop)│  │ Tauri (Android/  │  │ Browser PWA      │
+      │ Rust backend   │  │ iOS) Rust backend│  │ WASM core +      │
+      │ rusqlite       │  │ rusqlite         │  │ sqlite-wasm/OPFS │
+      └────────────────┘  └──────────────────┘  └──────────────────┘
+```
+
+| Target | Shell | Data | Notes |
+|---|---|---|---|
+| Windows / macOS / Linux | Tauri v2.12 | rusqlite, bundled SQLite | full library possible |
+| Android | Tauri v2 mobile | rusqlite | build on Windows via SDK/NDK |
+| iOS | Tauri v2 mobile | rusqlite | needs a Mac + Xcode; code ready, build later |
+| Web | Static PWA | sqlite-wasm + OPFS | curated packs, offline after first load |
+
+Why the web target needs its own storage: Tauri has no browser target. The web build reuses the exact same Svelte UI and a WASM build of the pure Rust core (rules, scheduling, scoring); only the ~300-line storage layer is reimplemented in TypeScript on `@sqlite.org/sqlite-wasm`.
+
+Alternative if hosting is acceptable: a small axum server exposing the same `AppApi` over HTTP, reusing the Rust crate 1:1, with the full 5.7M DB server-side. Decide later; the client interface stays the same.
+
+---
+
+## 4. Stack
+
+| Layer | Choice | License |
+|---|---|---|
+| App shell | Tauri 2.12 (Rust + WebView) | MIT / Apache-2.0 |
+| UI | Svelte 5, Vite, TypeScript, Tailwind 4 | MIT |
+| Chess rules / SAN / FEN | `shakmaty` 0.30 | GPL-3.0-or-later |
+| PGN parsing | `pgn-reader` 0.29 | GPL-3.0-or-later |
+| Native DB | `rusqlite` (bundled SQLite) | MIT |
+| Web DB | `@sqlite.org/sqlite-wasm` + OPFS | Apache-2.0 |
+| Board | `chessground` (if GPL app) / `cm-chessboard` (MIT fallback) | GPL-3.0 / MIT |
+| Types | `serde` + `ts-rs` (generate TS from Rust) | MIT / Apache-2.0 |
+| Engine (optional) | Stockfish sidecar / stockfish.wasm | GPL-3.0 |
+| Charts | hand-rolled SVG (no dependency) | — |
+| Tests | cargo test, Vitest, Playwright | MIT |
+
+> **Licensing fork in the road.** `shakmaty`, `pgn-reader`, `chessground` and Stockfish are GPL-3.0. If the app is distributed, GPL applies to the app as a whole. If it must be closed-source, swap to `cozy-chess` (MIT) + own PGN parser + `cm-chessboard` (MIT), and skip bundled Stockfish. This decision changes library-level details but not the architecture.
+
+---
+
+## 5. Data architecture
+
+### 5.1 Library packs (read-only, rebuildable)
+
+A pack is a plain SQLite file with a versioned schema, generated by a Rust CLI (and later by the app itself).
+
+```sql
+meta(key TEXT PRIMARY KEY, value TEXT);          -- schema_version, source, filters, built_at
+puzzles(
+  id INTEGER PRIMARY KEY,                        -- stable id (lichess id or hash)
+  fen TEXT NOT NULL, moves TEXT NOT NULL,        -- UCI, includes setup move
+  rating INTEGER, rd INTEGER, popularity INTEGER, plays INTEGER
+);
+themes(id INTEGER PRIMARY KEY, name TEXT UNIQUE);
+puzzle_themes(puzzle_id INTEGER, theme_id INTEGER);
+CREATE INDEX ix_theme_rating ON puzzle_themes(theme_id, rating, puzzle_id);  -- denormalized rating
+CREATE INDEX ix_rating ON puzzles(rating);
+theme_bands(theme_id, band INTEGER, n INTEGER);  -- precomputed counts for O(1) sampling
+```
+
+Presets:
+
+| Preset | Rows | SQLite size (est.) | Use |
+|---|---|---|---|
+| Starter | 20k | ~4 MB | bundled with mobile/web first run |
+| Standard | 250k | ~40 MB | default download; balanced by rating + motif |
+| Full | 5.75M | ~1.0 GB | desktop, built from the local .db3 |
+
+Selection for Starter/Standard: popularity ≥ 80, plays ≥ 100, RD ≤ 100, rating 600–2400, with per-motif and per-rating-band quotas so rare motifs are not starved.
+
+Sampling algorithm: pick a rating band (weighted around the user's level) → look up `theme_bands` → pick a random offset → index range scan. Target < 10 ms.
+
+### 5.2 User database (precious, never rebuilt)
+
+```sql
+settings(key TEXT PRIMARY KEY, value TEXT);
+packs(id, name, kind, path, puzzle_count, created_at);         -- registered packs
+courses(id, name, source_path, kind, created_at);              -- imported PGN books
+chapters(id, course_id, name, ord, level);
+
+-- immutable snapshot of a training item (so set progress survives pack changes)
+items(
+  id INTEGER PRIMARY KEY,
+  source_kind TEXT,            -- 'lichess' | 'course'
+  fen TEXT, setup_uci TEXT, solution_uci TEXT,   -- JSON array
+  rating INTEGER, themes TEXT, comment TEXT, source_ref TEXT
+);
+
+sets(id, name, kind, source_id, config_json, created_at);
+set_items(set_id, item_id, ord, PRIMARY KEY(set_id, ord));
+cycles(id, set_id, number, target_ms, started_at, finished_at, total_ms, correct, total);
+attempts(id, cycle_id, set_item_id, ms, correct, moves_played, hint_used, ts);
+reviews(item_id PRIMARY KEY, due_at, interval_days, ease, reps, lapses);
+daily(id TEXT PRIMARY KEY, puzzles, correct, ms);               -- rollup for charts
+```
+
+### 5.3 Course packs (from PGN)
+
+Parsed from the PGN into chapters + items, stored in the user DB and optionally exported as a `.wcourse` file (SQLite) for sharing. No PGN text is bundled in the app.
+
+---
+
+## 6. Training engine
+
+### 6.1 Puzzle player
+
+- Show the position from the solver's side; flip automatically.
+- Play `setup_uci` with animation (lichess), or nothing (book puzzles start at the position).
+- Accept drag & drop, click-click, promotion picker, keyboard move entry.
+- Validate against the solution; on wrong move: shake, optionally one retry, then reveal.
+- Correct: play the rest of the mainline with per-ply comments; optional "play it out" mode.
+- Track: time to first move, total time, retries, hint usage.
+- After solving: rating change, motif chips, source citation, "analyse" link (lichess), "add to review".
+
+### 6.2 Session types
+
+| Mode | Description |
+|---|---|
+| Quick train | N puzzles around your current level, mixed motifs |
+| Themed drill | One motif family, rating band, length filter |
+| Pattern of the day | 10 puzzles from a rotating motif, same position each day for everyone |
+| Spaced review | Due items, 1/3/7/16/35-day ladder |
+| Weakness mix | Weighted by per-motif accuracy and median solve time |
+| Speed round | 3 minutes on already-solved positions |
+| Custom | Full filter builder, save as a set |
+
+### 6.3 Woodpecker cycles
+
+- A set is a fixed ordered list (e.g. Easy 222, Intermediate 763, Advanced 144, or any chapter/subset).
+- Each pass is a **cycle**: `cycle n+1` target = `max(prev_total × 0.6, n_items × 3s)` (factor configurable; the book says halve).
+- Per-puzzle result and time are stored, so cycle history is exact.
+- Mistakes can be re-queued at the end of the cycle and enter the spaced-review ladder.
+- Modes: **Key move** (first move only, rest auto-played — the book's scoring) and **Full line** (every solver move).
+- Resume mid-cycle after closing the app.
+- Cycle summary: total time vs target, accuracy, slowest puzzles, time trend chart, "start next cycle" CTA.
+
+### 6.4 Scoring & metrics
+
+- Puzzle rating estimate via a light Glicko-ish update (honest, local, no server).
+- Per motif: attempts, accuracy, median time-to-first-move, trend.
+- Heatmap calendar, streak with configurable rest days, daily goal.
+- Leeches: puzzles failed ≥ 3 times.
+- Export CSV/JSON for anyone who wants their raw data.
+
+---
+
+## 7. Feature scope
+
+### v1 (first releasable)
+- Lichess pack import + starter pack
+- Puzzle player (touch + mouse + keyboard)
+- Quick train, themed drill, custom filters, saved sets
+- Spaced review
+- Woodpecker course import, cycles, key-move/full-line modes, cycle history
+- Basic stats: accuracy, speed, motif breakdown, calendar
+- Settings: board/pieces, sounds, coordinates, timer, strictness
+- Desktop (Windows) + Android + PWA
+
+### v2
+- Pattern Lab (motif radar, weakness-driven sets, "name the motif" mode)
+- Speed rounds, daily pattern, quests, belts
+- Stockfish hints ("why was my move wrong", alternative-move acceptance)
+- Cloud sync / accounts (optional server)
+- iOS build, macOS/Linux installers
+- Any-PGN course sharing, course marketplace-style import
+
+### Later
+- Opening/endgame trainers, game analysis import, coach mode, multi-user profiles.
+
+---
+
+## 8. Repository layout
+
+```
+/
+├─ src/                     # Svelte UI (shared by all targets)
+│  ├─ lib/board/            # chessground wrapper, pieces, sounds
+│  ├─ lib/trainer/          # player state machine, timers
+│  ├─ lib/api/              # AppApi interface + tauri/web implementations
+│  └─ routes/               # home, train, sets, courses, stats, settings, import
+├─ src-tauri/               # Tauri shell + Rust commands
+├─ crates/
+│  ├─ core/                 # rules, puzzle validation, cycles, SRS (pure, wasm-ready)
+│  ├─ pack/                 # pack schema, builder, queries
+│  ├─ course/               # PGN → course importer
+│  ├─ cli/                  # `wt pack build`, `wt course import`, `wt validate`
+│  └─ wasm/                 # wasm-bindgen facade for the web build
+├─ packs/                   # generated, gitignored
+├─ docs/                    # this plan, schema notes, design
+└─ tests/                   # golden fixtures, e2e
+```
+
+---
+
+## 9. Licensing
+
+| Asset | License | Action |
+|---|---|---|
+| Lichess puzzles | CC0 | free to use; credit Lichess in About |
+| Woodpecker PGN | © Quality Chess | **personal import only**; never bundle or publish; app ships no book data |
+| `shakmaty`, `pgn-reader`, `chessground`, Stockfish | GPL-3.0 | app must be GPL-3.0 if distributed with them |
+| cburnett pieces (Kihon uses these) | CC BY-SA 3.0 | attribute Colin Burnett; share-alike applies to the artwork |
+| Tauri, Svelte, rusqlite | MIT / Apache-2.0 | keep notices |
+
+If the app is ever sold closed-source, the MIT-only stack is the fallback. Plan for a clean `chess-core` boundary so this swap is contained.
+
+---
+
+## 10. Milestones
+
+**M0 — Toolchain & skeleton (½ day)**
+Install Rust (MSVC), Node LTS, VS Build Tools C++ workload. `cargo create-tauri-app` with Svelte+TS. App window opens; `cargo test` and `pnpm test` run.
+
+**M1 — Data pipeline (foundation)**
+`wt pack build` (from the 1.09 GB .db3, with presets) and `wt course import` (Woodpecker PGN).
+Acceptance: pack of 250k builds in < 3 min; course import yields 1,129 exercises across 8 chapters; first exercise (Steinitz, `Rxh2+`) round-trips; all solutions validate.
+
+**M2 — Playable trainer**
+Board, move input, validation, timer, feedback, solution playback, keyboard shortcuts, mobile layout. Runs in the browser against a small fixture.
+
+**M3 — Lichess mode**
+Pack-backed filters, quick train, themed drill, saved sets, spaced review, basic stats.
+
+**M4 — Woodpecker mode**
+Courses screen, cycle engine, targets, resume, history, mistakes queue.
+
+**M5 — Native shells**
+Tauri desktop build (Windows installer), Android APK/AAB, file pickers, import UI, app data dir, backup/export.
+
+**M6 — Web + polish**
+PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, performance pass, accessibility, release.
+
+---
+
+## 11. Risks
+
+| Risk | Mitigation |
+|---|---|
+| 1.09 GB DB too big for mobile/web | curated packs; streaming builder; starter pack bundled |
+| Web storage differs from native | thin storage layer; WASM core shared; test on Chrome/Safari |
+| `✔` markers unreliable in the PGN | first-move scoring, mainline stored verbatim, human spot-check of 50 random exercises |
+| Copyright of the book | import-only; no bundled data; document it in the About screen |
+| GPL obligations | decide early; keep chess logic behind a crate boundary |
+| iOS build impossible on Windows | structure now, build on a Mac later |
+| Tauri mobile maturity | Android first; fall back to a Capacitor shell if a blocker appears (UI is portable) |
+| Query latency on the full DB | packs with covering indexes + prefetch queue |
+
+---
+
+## 12. Decisions (locked 2026-11-18)
+
+1. **License:** GPL-3.0 open source. `shakmaty` + `pgn-reader` + `chessground` + Stockfish allowed. Source published with releases.
+2. **Web:** offline PWA with curated downloadable packs (sqlite-wasm + OPFS). No server in v1.
+3. **Frontend:** Svelte 5 + Vite + TypeScript.
+4. **v1 scope:** core trainer — Lichess sessions, Woodpecker cycles, spaced review, basic stats, Windows + Android + PWA. Gamification in v2.
+5. **Toolchain:** installed via winget (VS 2022 Build Tools C++ workload, Rustup MSVC, Node LTS).
+6. **Book data:** imported by the user at runtime; never bundled, committed, or published.
+
+### Consequences
+
+- The repo is public-ready from day one: GPL-3.0 `LICENSE`, `NOTICE` with third-party credits, and no copyrighted PGN/pack files in git.
+- All generated data (`packs/`, `courses/`, `*.db`) is gitignored.
+- iOS stays in the codebase but is built later on a Mac.
+
+---
+
+## 13. Implementation log
+
+**2026-11-21**
+
+- Woodpecker cycles: every completed pass over a chapter is stored (number, items, solved, time, target, dates) and the next target is `max(0.6 × last time, 3 s/position)`; cycle 1 keeps the 12 s/position allowance. The factor is configurable in Settings (40–100%).
+- Courses screen: per-chapter cycle number, live target, last-cycle result, `Start cycle N`, and a History panel with a time chart and table (solved, time, target, over/under). Example and text chapters no longer show a Start button.
+- Summary: records the pass, shows target vs actual and the delta, and offers `Start cycle N+1 · <target>`. Ending a pass early records no cycle.
+- Answer mode now defaults to **Full line**; Key move remains for book-style scoring.
+- Failed position: after the solution is revealed the app shows "solution shown" and advances on its own (was: banner stayed on "line is playing out" until a click).
+- Verified end to end with a 3-position course: cycle 1 (61 s vs 36 s target) and cycle 2 (2 s vs 37 s) recorded, cycle 3 target clamped to the 9 s floor, early end not recorded; the Courses history panel was checked with three seeded cycles (chart bars, targets, deltas).
+- `svelte-check` 0 errors, `vite build` clean, `cargo test --workspace` green, shipping debug build has remote debugging disabled.
+
+**2026-11-19**
+
+- Rust: `wt-core` (16 tests), `wt-course` (5 tests + Woodpecker golden test), `wt-pack` (starter pack integration test).
+- Data verified: starter pack = 19,999 puzzles / 70 themes / 90,063 theme links / 4.5 MB in 145 s.
+- Woodpecker PGN: 1,168 games → 1,145 positions → 1,129 exercises in 11 chapters.
+- Desktop: Tauri 2 commands for packs (`list`, `import`, `delete`, `themes`, `sample`, `by id`) and courses (`list`, `import`, `open`, `delete`), dialog plugin, capability.
+- UI: Home quick train + spaced review (packs and book positions), Courses with chapter cycles (12 s/position target), trainer state machine, Stats, Settings with pack/course import and progress export.
+- Checks: `svelte-check` 0 errors, `vite build` ≈155 kB JS, `cargo check -p woodpecker` clean.
+- Desktop end-to-end (debug build): Settings lists the starter pack (19,999) and the Woodpecker course (1,129); key mode solved Exercise 1 as Rxh2+ / Kxh2 / Rh8# and auto-advanced; full-line mode accepted both solver moves; Summary and Stats recorded the results.
+- `wt-pack` ignored integration test passes (71 s) including the new review lookup by id (order preserved, themes attached).
+- Next: PWA data path, Android APK.
+

@@ -1,0 +1,16 @@
+[package]
+name = "wt-course"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PGN to training-course importer"
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wt-core = { path = "../core" }
+
+[dev-dependencies]
+serde_json.workspace = true

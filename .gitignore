@@ -1,0 +1,35 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+dist/
+build/
+target/
+**/src-tauri/target/
+**/src-tauri/gen/
+
+# generated data (never commit puzzle/book data)
+packs/
+courses/
+*.db
+*.db3
+*.wpack
+*.wcourse
+*.pgn
+
+# local env
+.env
+.env.*
+!.env.example
+
+# tooling
+.svelte-kit/
+.vite/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

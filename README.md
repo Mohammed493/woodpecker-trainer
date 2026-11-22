@@ -1,0 +1,79 @@
+# Woodpecker Trainer
+
+An offline-first chess tactics trainer for **pattern recognition**, built on two sources:
+
+- the **Lichess puzzle database** (5.7M puzzles, CC0)
+- **Woodpecker Method** style cycles over a fixed set of positions (bring your own PGN)
+
+Rust + Tauri, with one Svelte UI that runs on desktop, Android and the web.
+
+> Status: early development. See [`docs/PLAN.md`](docs/PLAN.md) for the full product and technical plan.
+
+## Why
+
+The Woodpecker Method works by re-solving the same set faster each cycle until the patterns are automatic. Existing tools either lock the method to one book, or lock you to one platform. This project keeps the method open:
+
+- train the same set in timed cycles with target times and full history
+- drill any motif from the Lichess library, weighted by your weaknesses
+- import any PGN book as a course
+- works offline; no account, no tracking
+
+## Targets
+
+| Target | Shell | Storage |
+|---|---|---|
+| Windows / macOS / Linux | Tauri 2 | SQLite (rusqlite) |
+| Android / iOS | Tauri 2 mobile | SQLite (rusqlite) |
+| Web | PWA | sqlite-wasm + OPFS |
+
+## Repository layout
+
+```
+app/src/          Svelte 5 UI (shared)
+app/src-tauri/    Tauri shell and Rust commands
+crates/core       shakmaty chess primitives (authoritative)
+crates/pack       Lichess DB -> .wpack builder and queries
+crates/course     PGN -> .wcourse import/read
+crates/cli        `wt` data tool
+packs/            local packs (gitignored)
+courses/          local courses (gitignored)
+docs/             plan, schema, design notes
+```
+
+## Development
+
+Requires Rust (MSVC toolchain), Node.js LTS and, on Windows, the Visual Studio C++ build tools.
+
+```bash
+cd app
+npm install
+npm run tauri dev          # desktop
+npm run dev                # web UI in the browser
+npm run tauri android dev  # Android
+```
+
+Build data with the Rust CLI (paths are examples):
+
+```bash
+cargo run --release -p wt-cli -- pack build \
+  --source "<Lichess Puzzles 2026.db3>" --out packs/starter.wpack --preset starter
+cargo run -p wt-cli -- course import "<book.pgn>" --out courses/book.wcourse --name "My course"
+```
+
+Packs and courses are then installed from **Settings → Data** inside the app.
+
+The app does not ship any puzzle or book data. Import your own copy of the
+Lichess puzzle database and any PGN you have the right to use.
+
+## Status
+
+Working today: pack build/import/sample, PGN course import, chessground trainer with
+key-move and full-line modes, spaced review, stats, progress export/import, and a
+Tauri desktop shell. Remaining for v1: cycle history, the PWA data path, and the
+Android build.
+
+## License
+
+GPL-3.0. Chess puzzle data © Lichess, CC0.
+"Woodpecker Method" is a book by Axel Smith and Hans Tikkanen; this project is
+not affiliated with the authors or Quality Chess, and ships none of their content.

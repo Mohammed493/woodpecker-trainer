@@ -1,0 +1,398 @@
+import type { Attempt, CycleRecord, Outcome, Puzzle, Session } from './types';
+import { listCourses, listPacks, samplePack, type CourseSummary, type PackSummary } from './backend';
+
+export type Route = 'home' | 'train' | 'summary' | 'courses' | 'stats' | 'settings';
+
+export interface Settings {
+  mode: 'key' | 'full';
+  showTimer: boolean;
+  sound: boolean;
+  animationMs: number;
+  autoNextMs: number;
+  coordinates: boolean;
+  /** Share of the previous cycle's time a new cycle aims for. */
+  cycleFactor: number;
+}
+
+/** Seconds per position a cycle target never drops below. */
+export const CYCLE_FLOOR_SECONDS = 3;
+/** First-cycle allowance: the book's 12 s per position. */
+export const CYCLE_BASE_SECONDS = 12;
+
+export interface PuzzleProgress {
+  attempts: number;
+  solved: number;
+  failed: number;
+  bestMs: number | null;
+  lastMs: number | null;
+  lastSeen: number;
+  dueAt: number | null;
+  streak: number;
+}
+
+export interface HistoryEntry {
+  at: number;
+  kind: Session['kind'];
+  label: string;
+  total: number;
+  solved: number;
+  ms: number;
+}
+
+/** Result of the pass that just finished, shown on the summary screen. */
+export interface CycleSummary {
+  setKey: string;
+  course: string;
+  chapter: string;
+  number: number;
+  targetMs: number;
+  ms: number;
+  items: number;
+  solved: number;
+  /** Target for the next pass over the same set. */
+  nextTargetMs: number;
+}
+
+const STORAGE_KEY = 'wt.v1';
+
+interface Persisted {
+  settings: Settings;
+  progress: Record<string, PuzzleProgress>;
+  history: HistoryEntry[];
+  cycles: CycleRecord[];
+  streak: { days: string[]; current: number };
+  session: Session | null;
+}
+
+const DEFAULTS: Settings = {
+  mode: 'full',
+  showTimer: true,
+  sound: true,
+  animationMs: 180,
+  autoNextMs: 900,
+  coordinates: true,
+  cycleFactor: 0.6,
+};
+
+function todayKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+class AppState {
+  route = $state<Route>('home');
+  settings = $state<Settings>({ ...DEFAULTS });
+  progress = $state<Record<string, PuzzleProgress>>({});
+  history = $state<HistoryEntry[]>([]);
+  cycles = $state<CycleRecord[]>([]);
+  streakDays = $state<string[]>([]);
+  session = $state<Session | null>(null);
+  summary = $state<{
+    label: string;
+    kind: Session['kind'];
+    results: Attempt[];
+    items: Puzzle[];
+    /** Present when the pass just finished was recorded as a cycle. */
+    cycle?: CycleSummary;
+  } | null>(null);
+  /** Installed data, refreshed from the desktop shell. */
+  packs = $state<PackSummary[]>([]);
+  courses = $state<CourseSummary[]>([]);
+  libraryBusy = $state(false);
+  libraryError = $state<string | null>(null);
+  /** Side panel toast. */
+  toast = $state<string | null>(null);
+
+  // Persisted lazily; the store is created once at startup.
+  loaded = false;
+
+  load(): void {
+    if (this.loaded || typeof localStorage === 'undefined') return;
+    this.loaded = true;
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw) as Partial<Persisted>;
+      if (data.settings) this.settings = { ...DEFAULTS, ...data.settings };
+      if (data.progress) this.progress = data.progress;
+      if (data.history) this.history = data.history;
+      if (data.cycles) this.cycles = data.cycles;
+      if (data.streak?.days) this.streakDays = data.streak.days;
+      if (data.session) this.session = data.session;
+    } catch {
+      // Corrupt storage: start clean rather than block the app.
+    }
+  }
+
+  save(): void {
+    if (typeof localStorage === 'undefined') return;
+    const payload: Persisted = {
+      settings: this.settings,
+      progress: this.progress,
+      history: this.history,
+      cycles: this.cycles,
+      streak: { days: this.streakDays, current: this.currentStreak },
+      session: this.session,
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      this.notify('Could not save progress (storage full?)');
+    }
+  }
+
+  notify(message: string, ms = 2400): void {
+    this.toast = message;
+    setTimeout(() => {
+      if (this.toast === message) this.toast = null;
+    }, ms);
+  }
+
+  get currentStreak(): number {
+    let streak = 0;
+    const day = new Date();
+    for (;;) {
+      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      if (!this.streakDays.includes(key)) break;
+      streak += 1;
+      day.setDate(day.getDate() - 1);
+    }
+    return streak;
+  }
+
+  get dueCount(): number {
+    const now = Date.now();
+    return Object.values(this.progress).filter((p) => p.dueAt !== null && p.dueAt <= now).length;
+  }
+
+  get solvedTotal(): number {
+    return Object.values(this.progress).reduce((sum, p) => sum + p.solved, 0);
+  }
+
+  get attemptTotal(): number {
+    return Object.values(this.progress).reduce((sum, p) => sum + p.attempts, 0);
+  }
+
+  get accuracy(): number {
+    const attempts = this.attemptTotal;
+    return attempts === 0 ? 0 : Math.round((this.solvedTotal / attempts) * 100);
+  }
+
+  startSession(
+    items: Puzzle[],
+    kind: Session['kind'],
+    label: string,
+    targetMs?: number,
+    extras: Pick<Session, 'setKey' | 'cycle' | 'course' | 'chapter'> = {},
+  ): void {
+    this.session = {
+      kind,
+      label,
+      items,
+      index: 0,
+      results: [],
+      startedAt: Date.now(),
+      targetMs,
+      ...extras,
+    };
+    this.summary = null;
+    this.route = 'train';
+    this.save();
+  }
+
+  /** Completed passes over one book set, oldest first. */
+  cyclesFor(setKey: string): CycleRecord[] {
+    return this.cycles.filter((cycle) => cycle.setKey === setKey);
+  }
+
+  lastCycle(setKey: string): CycleRecord | undefined {
+    const list = this.cyclesFor(setKey);
+    return list.length > 0 ? list[list.length - 1] : undefined;
+  }
+
+  /**
+   * Time a pass over `count` positions should aim for: the first cycle gets the
+   * book's 12 s/position, later cycles a share of the previous total (0.6 by default).
+   * Never below 3 s/position, so a fast pass cannot set an impossible target.
+   */
+  cycleTarget(setKey: string, count: number): number {
+    const floor = count * CYCLE_FLOOR_SECONDS * 1000;
+    const last = this.lastCycle(setKey);
+    if (!last) return Math.max(count * CYCLE_BASE_SECONDS * 1000, floor);
+    return Math.max(Math.round(last.ms * this.settings.cycleFactor), floor);
+  }
+
+  /** Start the next pass over a book chapter. */
+  startCycle(course: string, chapter: string, items: Puzzle[], setKey: string): void {
+    const number = (this.lastCycle(setKey)?.number ?? 0) + 1;
+    this.startSession(
+      [...items],
+      'course',
+      `${course} · ${chapter}`,
+      this.cycleTarget(setKey, items.length),
+      { setKey, cycle: number, course, chapter },
+    );
+  }
+
+  resume(): void {
+    if (this.session) this.route = 'train';
+  }
+
+  /** Record one attempt. The cursor is advanced by the trainer, not here. */
+  record(attempt: Attempt): void {
+    const session = this.session;
+    if (!session) return;
+    session.results.push(attempt);
+    this.applyProgress(attempt);
+    this.save();
+  }
+
+  applyProgress(attempt: Attempt): void {
+    const entry = this.progress[attempt.puzzleId] ?? {
+      attempts: 0,
+      solved: 0,
+      failed: 0,
+      bestMs: null,
+      lastMs: null,
+      lastSeen: 0,
+      dueAt: null,
+      streak: 0,
+    };
+    entry.attempts += 1;
+    entry.lastSeen = attempt.at;
+    if (attempt.outcome === 'solved') {
+      entry.solved += 1;
+      entry.streak += 1;
+      entry.lastMs = attempt.ms;
+      entry.bestMs = entry.bestMs === null ? attempt.ms : Math.min(entry.bestMs, attempt.ms);
+      const ladder = [1, 3, 7, 16, 35, 75];
+      const days = ladder[Math.min(entry.streak - 1, ladder.length - 1)];
+      entry.dueAt = attempt.at + days * 86_400_000;
+    } else {
+      entry.failed += 1;
+      entry.streak = 0;
+      entry.dueAt = attempt.at + 86_400_000;
+    }
+    this.progress[attempt.puzzleId] = entry;
+    this.touchStreak();
+  }
+
+  touchStreak(): void {
+    const key = todayKey();
+    if (!this.streakDays.includes(key)) {
+      this.streakDays = [...this.streakDays, key].slice(-400);
+    }
+  }
+
+  /**
+   * Finish the current session and open the summary.
+   * `completed` marks a pass that went through every position, which is what a
+   * Woodpecker cycle is; ending early keeps the attempts but records no cycle.
+   */
+  finish(completed = false): void {
+    const session = this.session;
+    if (!session) return;
+
+    // One outcome per position: the last attempt decides.
+    const final = new Map<string, Attempt>();
+    for (const result of session.results) final.set(result.puzzleId, result);
+    const solved = [...final.values()].filter((r) => r.outcome === 'solved').length;
+    const ms = session.results.reduce((sum, r) => sum + r.ms, 0);
+    const finishedAt = Date.now();
+
+    this.history = [
+      {
+        at: finishedAt,
+        kind: session.kind,
+        label: session.label,
+        total: final.size,
+        solved,
+        ms,
+      },
+      ...this.history,
+    ].slice(0, 60);
+
+    let cycle: CycleSummary | undefined;
+    if (session.setKey && session.cycle && completed && final.size >= session.items.length) {
+      const record: CycleRecord = {
+        setKey: session.setKey,
+        course: session.course ?? session.label,
+        chapter: session.chapter ?? '',
+        number: session.cycle,
+        items: session.items.length,
+        solved,
+        ms,
+        targetMs: session.targetMs ?? this.cycleTarget(session.setKey, session.items.length),
+        startedAt: session.startedAt,
+        finishedAt,
+      };
+      this.cycles = [...this.cycles, record].slice(-400);
+      cycle = {
+        setKey: record.setKey,
+        course: record.course,
+        chapter: record.chapter,
+        number: record.number,
+        targetMs: record.targetMs,
+        ms: record.ms,
+        items: record.items,
+        solved: record.solved,
+        nextTargetMs: this.cycleTarget(record.setKey, record.items),
+      };
+    }
+
+    this.summary = {
+      label: session.label,
+      kind: session.kind,
+      results: session.results.slice(),
+      items: session.items,
+      cycle,
+    };
+    this.session = null;
+    this.route = 'summary';
+    this.save();
+  }
+
+  abandon(): void {
+    this.session = null;
+    this.save();
+    this.route = 'home';
+  }
+
+  outcomeFor(puzzleId: string): Outcome | null {
+    const progress = this.progress[puzzleId];
+    if (!progress) return null;
+    return progress.failed > 0 && progress.streak === 0 ? 'failed' : progress.solved > 0 ? 'solved' : null;
+  }
+
+  /** Reload packs and courses from the desktop shell (no-op in a plain browser). */
+  async loadLibrary(): Promise<void> {
+    this.libraryBusy = true;
+    this.libraryError = null;
+    try {
+      this.packs = await listPacks();
+      this.courses = await listCourses();
+    } catch (error) {
+      this.libraryError = String(error);
+    } finally {
+      this.libraryBusy = false;
+    }
+  }
+
+  /**
+   * Ten-puzzle set: use the largest installed pack when there is one, otherwise the
+   * built-in sample. Ratings default to a wide beginner/intermediate band.
+   */
+  async sampleFromLibrary(count: number, minRating = 1100, maxRating = 1700): Promise<Puzzle[] | null> {
+    const pack = this.packs[0];
+    if (!pack) return null;
+    try {
+      const puzzles = await samplePack(pack.path, { minRating, maxRating, limit: count });
+      return puzzles.length > 0 ? puzzles : null;
+    } catch (error) {
+      this.libraryError = String(error);
+      return null;
+    }
+  }
+}
+
+export const app = new AppState();
