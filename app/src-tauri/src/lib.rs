@@ -6,6 +6,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use wt_pack::query::{self, PuzzleFilter};
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PackSummary {
@@ -120,6 +122,41 @@ fn import_pack(app: AppHandle, source: String) -> Result<PackSummary, String> {
     summarize_pack(&target).ok_or_else(|| "could not read the copied pack".into())
 }
 
+/// Install a pack transferred from the web view. Android file pickers hand the
+/// web layer a `content://` URI, which native code cannot open by path, so the
+/// frontend sends the bytes instead.
+fn install_pack(app: &AppHandle, name: &str, bytes: &[u8]) -> Result<PackSummary, String> {
+    let file_name = Path::new(name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("imported.wpack")
+        .to_string();
+    let dir = packs_dir(app)?;
+    let temp = dir.join(format!(".incoming-{}.tmp", std::process::id()));
+    std::fs::write(&temp, bytes).map_err(|e| e.to_string())?;
+    if let Err(e) = query::open_pack(&temp) {
+        std::fs::remove_file(&temp).ok();
+        return Err(format!("not a puzzle pack: {e}"));
+    }
+    let target = dir.join(file_name);
+    // Windows refuses to rename over an existing file, so drop the old pack first.
+    std::fs::remove_file(&target).ok();
+    std::fs::rename(&temp, &target).map_err(|e| {
+        std::fs::remove_file(&temp).ok();
+        e.to_string()
+    })?;
+    summarize_pack(&target).ok_or_else(|| "could not read the copied pack".into())
+}
+
+#[tauri::command]
+fn import_pack_base64(app: AppHandle, name: String, data: String) -> Result<PackSummary, String> {
+    let bytes = BASE64
+        .decode(data.as_bytes())
+        .map_err(|e| format!("invalid file data: {e}"))?;
+    install_pack(&app, &name, &bytes)
+}
+
 #[tauri::command]
 fn delete_pack(app: AppHandle, path: String) -> Result<(), String> {
     let path = PathBuf::from(path);
@@ -207,7 +244,18 @@ fn import_course(app: AppHandle, pgn: String, name: Option<String>) -> Result<Co
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "Imported course".into())
     });
-    let report = wt_course::parse_course(&text, &title, &pgn);
+    install_course(&app, &text, &title, &pgn)
+}
+
+/// Parse a PGN and store it as a course. Shared by the path-based desktop
+/// import and the byte-based import used on Android.
+fn install_course(
+    app: &AppHandle,
+    text: &str,
+    title: &str,
+    source: &str,
+) -> Result<CourseSummary, String> {
+    let report = wt_course::parse_course(text, title, source);
     if report.course.exercise_count() == 0 {
         return Err("no trainable positions found in that PGN".into());
     }
@@ -216,9 +264,23 @@ fn import_course(app: AppHandle, pgn: String, name: Option<String>) -> Result<Co
         .chars()
         .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '-' })
         .collect();
-    let target = courses_dir(&app)?.join(format!("{}.wcourse", safe.trim()));
+    let target = courses_dir(app)?.join(format!("{}.wcourse", safe.trim()));
     wt_course::write_course(&target, &report.course).map_err(|e| e.to_string())?;
     summarize_course(&target).ok_or_else(|| "could not read the imported course".into())
+}
+
+#[tauri::command]
+fn import_course_base64(app: AppHandle, name: String, data: String) -> Result<CourseSummary, String> {
+    let bytes = BASE64
+        .decode(data.as_bytes())
+        .map_err(|e| format!("invalid file data: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let title = Path::new(&name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Imported course".into());
+    install_course(&app, &text, &title, &name)
 }
 
 #[tauri::command]
@@ -252,12 +314,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_packs,
             import_pack,
+            import_pack_base64,
             delete_pack,
             pack_themes,
             sample_pack,
             puzzles_by_id,
             list_courses,
             import_course,
+            import_course_base64,
             open_course,
             delete_course,
             data_directory

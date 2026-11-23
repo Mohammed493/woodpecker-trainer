@@ -361,6 +361,15 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 
 ## 13. Implementation log
 
+**2026-11-23**
+
+- Android toolchain on the Windows dev box: Temurin JDK 21, Android SDK command-line tools, platform 37 / build-tools 37 / platform-tools, NDK 27.2.12479018, Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` (`i686` added by `tauri android init`).
+- `npx tauri android init` generated `app/src-tauri/gen/android` (gitignored). Local network workaround: the JVM stalls on large `dl.google.com` downloads, so the generated Gradle files list the Aliyun Google Maven mirror first; the Gradle 9.6.1 wrapper zip was pre-seeded into `~/.gradle/wrapper/dists`.
+- First test APK: arm64-v8a only, `minSdk 24`, `targetSdk 37`, debug-signed, 22.9 MB. Built with `CARGO_PROFILE_DEV_STRIP=symbols` so the Rust debug library ships without debug info (133 MB → 15 MB); without it the APK is ~140 MB.
+- Android import: SAF pickers return `content://` URIs, which native code cannot open. Added `import_pack_base64` / `import_course_base64` commands plus a hidden `<input type="file">` path in Settings that reads the file in the web layer and sends base64 over IPC. Desktop keeps the native path dialog.
+- Verified: `svelte-check` 0 errors, `vite build` clean, `cargo check -p woodpecker` clean, `aapt2 dump badging` reports `org.woodpecker.trainer` / arm64-v8a / MainActivity, `apksigner verify` reports a valid v2 signature.
+- Next: install on the phone, check touch input and the small-screen layout, then set up a real release keystore and build a signed arm64 release APK.
+
 **2026-11-21**
 
 - Woodpecker cycles: every completed pass over a chapter is stored (number, items, solved, time, target, dates) and the next target is `max(0.6 × last time, 3 s/position)`; cycle 1 keeps the 12 s/position allowance. The factor is configurable in Settings (40–100%).

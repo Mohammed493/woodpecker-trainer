@@ -57,6 +57,21 @@ interface RawCourse {
 /** True when running inside the Tauri shell rather than a plain browser. */
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+/** Android file pickers only expose content URIs, so the app reads bytes instead. */
+export const isAndroid =
+  typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
+
+/** Base64 encode a picked file for transfer over the IPC bridge. */
+async function base64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
+}
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<T>(command, args);
@@ -69,6 +84,11 @@ export async function listPacks(): Promise<PackSummary[]> {
 
 export async function importPack(source: string): Promise<PackSummary> {
   return call<PackSummary>('import_pack', { source });
+}
+
+/** No path available (Android pickers return content URIs): send the bytes. */
+export async function importPackFile(file: File): Promise<PackSummary> {
+  return call<PackSummary>('import_pack_base64', { name: file.name, data: await base64(file) });
 }
 
 export async function deletePack(path: string): Promise<void> {
@@ -116,6 +136,11 @@ export async function listCourses(): Promise<CourseSummary[]> {
 
 export async function importCourse(pgn: string, name?: string): Promise<CourseSummary> {
   return call<CourseSummary>('import_course', { pgn, name });
+}
+
+/** No path available (Android pickers return content URIs): send the bytes. */
+export async function importCourseFile(file: File): Promise<CourseSummary> {
+  return call<CourseSummary>('import_course_base64', { name: file.name, data: await base64(file) });
 }
 
 export async function openCourse(path: string): Promise<Course> {

@@ -3,28 +3,64 @@
   import { SAMPLE_PUZZLES } from '../sample';
   import {
     isTauri,
+    isAndroid,
     pickFile,
     importPack,
+    importPackFile,
     importCourse,
+    importCourseFile,
     deletePack,
     formatBytes,
   } from '../backend';
 
-  async function addPack(): Promise<void> {
-    const source = await pickFile('pack');
-    if (!source) return;
+  let packInput = $state<HTMLInputElement | null>(null);
+  let courseInput = $state<HTMLInputElement | null>(null);
+
+  /** Run an install with shared busy/error handling. */
+  async function install<T>(
+    run: () => Promise<T>,
+    installed: (value: T) => string,
+    failure: string,
+  ): Promise<void> {
     app.libraryBusy = true;
     app.libraryError = null;
     try {
-      const pack = await importPack(source);
-      app.notify(`Installed ${pack.name}`);
+      const result = await run();
+      app.notify(installed(result));
       await app.loadLibrary();
     } catch (error) {
       app.libraryError = String(error);
-      app.notify('That file is not a puzzle pack');
+      app.notify(failure);
     } finally {
       app.libraryBusy = false;
     }
+  }
+
+  async function addPack(): Promise<void> {
+    // Android hands the web view content URIs, which native code cannot open.
+    if (isAndroid) {
+      packInput?.click();
+      return;
+    }
+    const source = await pickFile('pack');
+    if (!source) return;
+    await install(
+      () => importPack(source),
+      (pack) => `Installed ${pack.name}`,
+      'That file is not a puzzle pack',
+    );
+  }
+
+  async function addPackFile(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    await install(
+      () => importPackFile(file),
+      (pack) => `Installed ${pack.name}`,
+      'That file is not a puzzle pack',
+    );
   }
 
   async function removePack(path: string): Promise<void> {
@@ -39,20 +75,30 @@
   }
 
   async function addCourse(): Promise<void> {
+    // Android hands the web view content URIs, which native code cannot open.
+    if (isAndroid) {
+      courseInput?.click();
+      return;
+    }
     const source = await pickFile('pgn');
     if (!source) return;
-    app.libraryBusy = true;
-    app.libraryError = null;
-    try {
-      const course = await importCourse(source);
-      app.notify(`Imported ${course.name}`);
-      await app.loadLibrary();
-    } catch (error) {
-      app.libraryError = String(error);
-      app.notify('Could not import that PGN');
-    } finally {
-      app.libraryBusy = false;
-    }
+    await install(
+      () => importCourse(source),
+      (course) => `Imported ${course.name}`,
+      'Could not import that PGN',
+    );
+  }
+
+  async function addCourseFile(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    await install(
+      () => importCourseFile(file),
+      (course) => `Imported ${course.name}`,
+      'Could not import that PGN',
+    );
   }
 
   function exportProgress(): void {
@@ -140,7 +186,7 @@
         onclick={() => ((app.settings.mode = 'full'), app.save())}
       >
         <strong>Full line</strong>
-        <span class="muted">Play every solver move. The default — stricter and closer to real calculation.</span>
+        <span class="muted">Play every solver move. The default â€” stricter and closer to real calculation.</span>
       </button>
       <button
         class="mode"
@@ -260,7 +306,14 @@
             {/each}
           </ul>
         {/if}
-        <button class="btn" onclick={addPack} disabled={app.libraryBusy}>Import a pack…</button>
+        <button class="btn" onclick={addPack} disabled={app.libraryBusy}>Import a packâ€¦</button>
+        <input
+          class="hidden-file"
+          type="file"
+          accept="*/*"
+          bind:this={packInput}
+          onchange={addPackFile}
+        />
       </div>
 
       <div class="library">
@@ -277,7 +330,14 @@
             {/each}
           </ul>
         {/if}
-        <button class="btn" onclick={addCourse} disabled={app.libraryBusy}>Import a PGN course…</button>
+        <button class="btn" onclick={addCourse} disabled={app.libraryBusy}>Import a PGN courseâ€¦</button>
+        <input
+          class="hidden-file"
+          type="file"
+          accept="*/*"
+          bind:this={courseInput}
+          onchange={addCourseFile}
+        />
         {#if app.libraryError}
           <p class="muted small error">{app.libraryError}</p>
         {/if}
@@ -301,7 +361,7 @@
   <div class="card stack">
     <h2 class="section">About</h2>
     <p class="muted">
-      Woodpecker Trainer v0.1 · GPL-3.0-or-later. Puzzle sample from the
+      Woodpecker Trainer v0.1 Â· GPL-3.0-or-later. Puzzle sample from the
       <a href="https://lichess.org" target="_blank" rel="noreferrer">Lichess</a> open puzzle database
       (CC0). The Woodpecker Method book is copyright Quality Chess; PGN courses are imported locally
       and never redistributed.
@@ -389,4 +449,9 @@
     opacity: 0;
     cursor: pointer;
   }
+
+  .hidden-file {
+    display: none;
+  }
 </style>
+

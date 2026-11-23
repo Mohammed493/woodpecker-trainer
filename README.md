@@ -52,6 +52,18 @@ npm run dev                # web UI in the browser
 npm run tauri android dev  # Android
 ```
 
+For an Android APK, install JDK 21, the Android SDK (platform 37, build-tools 37,
+platform-tools) and NDK 27.2, add the Rust Android targets, then run:
+
+```bash
+npx tauri android init             # once, generates app/src-tauri/gen/android
+powershell -File ../scripts/build-android.ps1   # debug APK for arm64-v8a
+```
+
+On Android the system file picker returns a `content://` URI, so Settings reads the
+selected pack or PGN in the web layer and sends the bytes to Rust. The desktop build
+keeps the native file dialog.
+
 Build data with the Rust CLI (paths are examples):
 
 ```bash
@@ -68,9 +80,9 @@ Lichess puzzle database and any PGN you have the right to use.
 ## Status
 
 Working today: pack build/import/sample, PGN course import, chessground trainer with
-key-move and full-line modes, spaced review, stats, progress export/import, and a
-Tauri desktop shell. Remaining for v1: cycle history, the PWA data path, and the
-Android build.
+key-move and full-line modes, Woodpecker cycles with targets and history, spaced review,
+stats, progress export/import, a Tauri desktop shell, and an Android APK for arm64
+phones. Remaining for v1: the PWA data path and a signed release APK.
 
 ## License
 
