@@ -13,6 +13,7 @@
     sound: boolean;
     animationMs: number;
     autoNextMs: number;
+    coordinates: boolean;
     index: number;
     total: number;
     onresult: (attempt: Attempt) => void;
@@ -26,6 +27,7 @@
     sound,
     animationMs,
     autoNextMs,
+    coordinates,
     index,
     total,
     onresult,
@@ -309,6 +311,7 @@
       {dests}
       {lastMove}
       {animationMs}
+      {coordinates}
       check={checkColor}
       color={canMove}
       shapes={hintShapes}

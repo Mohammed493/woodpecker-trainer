@@ -55,11 +55,23 @@ export interface CycleSummary {
 
 const STORAGE_KEY = 'wt.v1';
 
+/** A saved pack filter ("themed drill") that can be replayed from Home. */
+export interface SavedSet {
+  id: string;
+  name: string;
+  packPath: string;
+  themes: string[];
+  minRating: number;
+  maxRating: number;
+  count: number;
+}
+
 interface Persisted {
   settings: Settings;
   progress: Record<string, PuzzleProgress>;
   history: HistoryEntry[];
   cycles: CycleRecord[];
+  sets: SavedSet[];
   streak: { days: string[]; current: number };
   session: Session | null;
 }
@@ -85,6 +97,7 @@ class AppState {
   progress = $state<Record<string, PuzzleProgress>>({});
   history = $state<HistoryEntry[]>([]);
   cycles = $state<CycleRecord[]>([]);
+  sets = $state<SavedSet[]>([]);
   streakDays = $state<string[]>([]);
   session = $state<Session | null>(null);
   summary = $state<{
@@ -117,6 +130,7 @@ class AppState {
       if (data.progress) this.progress = data.progress;
       if (data.history) this.history = data.history;
       if (data.cycles) this.cycles = data.cycles;
+      if (data.sets) this.sets = data.sets;
       if (data.streak?.days) this.streakDays = data.streak.days;
       if (data.session) this.session = data.session;
     } catch {
@@ -131,6 +145,7 @@ class AppState {
       progress: this.progress,
       history: this.history,
       cycles: this.cycles,
+      sets: this.sets,
       streak: { days: this.streakDays, current: this.currentStreak },
       session: this.session,
     };
@@ -392,6 +407,41 @@ class AppState {
       this.libraryError = String(error);
       return null;
     }
+  }
+
+  /** Draw a set from a pack with theme and rating filters. */
+  async sampleFiltered(options: {
+    packPath?: string;
+    themes: string[];
+    minRating: number;
+    maxRating: number;
+    count: number;
+  }): Promise<Puzzle[]> {
+    const pack = options.packPath
+      ? this.packs.find((p) => p.path === options.packPath)
+      : this.packs[0];
+    if (!pack) return [];
+    try {
+      return await samplePack(pack.path, {
+        themes: options.themes,
+        minRating: options.minRating,
+        maxRating: options.maxRating,
+        limit: options.count,
+      });
+    } catch (error) {
+      this.libraryError = String(error);
+      return [];
+    }
+  }
+
+  addSet(set: SavedSet): void {
+    this.sets = [...this.sets, set].slice(-30);
+    this.save();
+  }
+
+  removeSet(id: string): void {
+    this.sets = this.sets.filter((set) => set.id !== id);
+    this.save();
   }
 }
 

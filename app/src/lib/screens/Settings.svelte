@@ -109,6 +109,7 @@
       progress: app.progress,
       history: app.history,
       cycles: app.cycles,
+      sets: app.sets,
       streakDays: app.streakDays,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -130,12 +131,14 @@
         progress?: typeof app.progress;
         history?: typeof app.history;
         cycles?: typeof app.cycles;
+        sets?: typeof app.sets;
         streakDays?: string[];
       };
       if (data.settings) app.settings = { ...app.settings, ...data.settings };
       if (data.progress) app.progress = data.progress;
       if (data.history) app.history = data.history;
       if (data.cycles) app.cycles = data.cycles;
+      if (data.sets) app.sets = data.sets;
       if (data.streakDays) app.streakDays = data.streakDays;
       app.save();
       app.notify('Progress imported');
@@ -151,6 +154,7 @@
     app.progress = {};
     app.history = [];
     app.cycles = [];
+    app.sets = [];
     app.streakDays = [];
     app.session = null;
     app.summary = null;
@@ -186,7 +190,7 @@
         onclick={() => ((app.settings.mode = 'full'), app.save())}
       >
         <strong>Full line</strong>
-        <span class="muted">Play every solver move. The default â€” stricter and closer to real calculation.</span>
+        <span class="muted">Play every solver move. The default — stricter and closer to real calculation.</span>
       </button>
       <button
         class="mode"
@@ -216,6 +220,18 @@
         checked={app.settings.sound}
         onchange={(e) => {
           app.settings.sound = e.currentTarget.checked;
+          app.save();
+        }}
+      />
+    </label>
+
+    <label class="switch">
+      <span>Board coordinates</span>
+      <input
+        type="checkbox"
+        checked={app.settings.coordinates}
+        onchange={(e) => {
+          app.settings.coordinates = e.currentTarget.checked;
           app.save();
         }}
       />
@@ -306,7 +322,7 @@
             {/each}
           </ul>
         {/if}
-        <button class="btn" onclick={addPack} disabled={app.libraryBusy}>Import a packâ€¦</button>
+        <button class="btn" onclick={addPack} disabled={app.libraryBusy}>Import a pack…</button>
         <input
           class="hidden-file"
           type="file"
@@ -330,7 +346,7 @@
             {/each}
           </ul>
         {/if}
-        <button class="btn" onclick={addCourse} disabled={app.libraryBusy}>Import a PGN courseâ€¦</button>
+        <button class="btn" onclick={addCourse} disabled={app.libraryBusy}>Import a PGN course…</button>
         <input
           class="hidden-file"
           type="file"
@@ -361,7 +377,7 @@
   <div class="card stack">
     <h2 class="section">About</h2>
     <p class="muted">
-      Woodpecker Trainer v0.1 Â· GPL-3.0-or-later. Puzzle sample from the
+      Woodpecker Trainer v0.1 · GPL-3.0-or-later. Puzzle sample from the
       <a href="https://lichess.org" target="_blank" rel="noreferrer">Lichess</a> open puzzle database
       (CC0). The Woodpecker Method book is copyright Quality Chess; PGN courses are imported locally
       and never redistributed.

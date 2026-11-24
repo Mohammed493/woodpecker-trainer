@@ -74,15 +74,25 @@ cargo run -p wt-cli -- course import "<book.pgn>" --out courses/book.wcourse --n
 
 Packs and courses are then installed from **Settings → Data** inside the app.
 
+Build Windows installers with:
+
+```bash
+cd app
+npx tauri build
+# target/release/bundle/msi/… .msi
+# target/release/bundle/nsis/… -setup.exe
+```
+
 The app does not ship any puzzle or book data. Import your own copy of the
 Lichess puzzle database and any PGN you have the right to use.
 
 ## Status
 
-Working today: pack build/import/sample, PGN course import, chessground trainer with
-key-move and full-line modes, Woodpecker cycles with targets and history, spaced review,
-stats, progress export/import, a Tauri desktop shell, and an Android APK for arm64
-phones. Remaining for v1: the PWA data path and a signed release APK.
+Working today: pack build/import/sample, themed drills with motif and rating filters,
+saved sets, PGN course import, chessground trainer with key-move and full-line modes,
+Woodpecker cycles with targets and history, spaced review, stats with a motif breakdown,
+progress export/import, a Tauri desktop shell, a Windows MSI/NSIS installer, and an
+Android APK for arm64 phones. Remaining for v1: the PWA data path and a signed release APK.
 
 ## License
 

@@ -18,6 +18,11 @@ export interface CourseSummary {
   bytes: number;
 }
 
+export interface PackTheme {
+  id: number;
+  name: string;
+}
+
 interface LichessRow {
   id: number;
   fen: string;
@@ -80,6 +85,12 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 export async function listPacks(): Promise<PackSummary[]> {
   if (!isTauri) return [];
   return call<PackSummary[]>('list_packs');
+}
+
+/** Theme names available in a pack, for the themed-drill picker. */
+export async function packThemes(path: string): Promise<PackTheme[]> {
+  if (!isTauri) return [];
+  return call<PackTheme[]>('pack_themes', { path });
 }
 
 export async function importPack(source: string): Promise<PackSummary> {

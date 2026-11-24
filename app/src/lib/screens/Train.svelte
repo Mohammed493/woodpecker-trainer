@@ -66,6 +66,7 @@
         sound={app.settings.sound}
         animationMs={app.settings.animationMs}
         autoNextMs={app.settings.autoNextMs}
+        coordinates={app.settings.coordinates}
         index={session.index}
         total={session.items.length}
         {onresult}

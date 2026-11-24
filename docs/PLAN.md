@@ -361,6 +361,17 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 
 ## 13. Implementation log
 
+**2026-11-24**
+
+- Home: **New session** panel with pack selector, a searchable picker for all 70 Lichess motifs, rating band, position count and Start. Filtered drills call `sample_pack` with the pack's theme index; with no pack installed the panel falls back to the built-in sample.
+- Saved sets: the current filters can be named and stored (`wt.v1`), replayed from Home, and deleted; they are included in progress export/import and cleared by "Clear all data".
+- Stats: motif breakdown (top 12 by attempts) aggregating attempts and accuracy per Lichess motif via `puzzles_by_id` and the pack's theme tags.
+- Board coordinates setting is now wired through Train → PuzzlePlayer → Board, with a toggle in Settings.
+- Fixed mojibake in four Settings strings (em dash, ellipsis, middle dot).
+- Windows installers built from the release profile: MSI (2.40 MiB) and NSIS setup (1.77 MiB). Silent install/uninstall smoke-tested: per-user install, Start Menu and Desktop shortcuts, version 0.1.0, app launches with the starter pack.
+- Verified: `svelte-check` 0 errors, `vite build` clean, `cargo test --workspace` green. A CDP-driven UI pass checked the fork drill (5/5 puzzles tagged `fork`), saved-set replay, Stats motif rows, and the coordinates toggle (2 coordinate labels on, 0 off).
+- Next: signed Android release APK; PWA data path.
+
 **2026-11-23**
 
 - Android toolchain on the Windows dev box: Temurin JDK 21, Android SDK command-line tools, platform 37 / build-tools 37 / platform-tools, NDK 27.2.12479018, Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android` (`i686` added by `tauri android init`).

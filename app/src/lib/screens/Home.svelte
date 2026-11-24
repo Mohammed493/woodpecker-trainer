@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { app } from '../stores.svelte';
+  import { app, type SavedSet } from '../stores.svelte';
   import { SAMPLE_PUZZLES } from '../sample';
-  import { openCourse, puzzlesById } from '../backend';
+  import { openCourse, packThemes, puzzlesById, type PackTheme } from '../backend';
   import { formatDuration, shuffle } from '../format';
   import Icon from '../Icon.svelte';
   import type { Puzzle } from '../types';
@@ -9,6 +9,162 @@
   const continueSession = $derived(app.session);
   const recent = $derived(app.history.slice(0, 5));
   let busy = $state(false);
+
+  // New session (themed drill) state.
+  let selectedPack = $state('');
+  let themes = $state<PackTheme[]>([]);
+  let themesFor = '';
+  let themesLoading = $state(false);
+  let themeSearch = $state('');
+  let selectedThemes = $state<string[]>([]);
+  let minRating = $state(1100);
+  let maxRating = $state(1700);
+  let count = $state(10);
+
+  const activePack = $derived(
+    app.packs.find((pack) => pack.path === selectedPack) ?? app.packs[0] ?? null,
+  );
+  const startCount = $derived(Math.max(1, Math.min(200, Math.round(count) || 10)));
+  const visibleThemes = $derived.by(() => {
+    const query = themeSearch.trim().toLowerCase();
+    return query
+      ? themes.filter((theme) => theme.name.toLowerCase().includes(query))
+      : themes;
+  });
+
+  $effect(() => {
+    if (app.packs.length === 0) {
+      if (selectedPack) selectedPack = '';
+      return;
+    }
+    if (!app.packs.some((pack) => pack.path === selectedPack)) {
+      selectedPack = app.packs[0].path;
+    }
+  });
+
+  // Motif names only exist inside the pack, so fetch them when the pack changes.
+  $effect(() => {
+    const path = activePack?.path ?? '';
+    if (!path || path === themesFor) return;
+    themesFor = path;
+    themes = [];
+    selectedThemes = [];
+    themesLoading = true;
+    void packThemes(path)
+      .then((list) => {
+        if (themesFor === path) themes = list;
+      })
+      .catch(() => {
+        if (themesFor === path) themes = [];
+      })
+      .finally(() => {
+        if (themesFor === path) themesLoading = false;
+      });
+  });
+
+  function toggleTheme(name: string): void {
+    selectedThemes = selectedThemes.includes(name)
+      ? selectedThemes.filter((theme) => theme !== name)
+      : [...selectedThemes, name];
+  }
+
+  function prettyTheme(name: string): string {
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+
+  function themeLabel(): string | null {
+    if (selectedThemes.length === 0) return null;
+    if (selectedThemes.length <= 2) return selectedThemes.map(prettyTheme).join(' + ');
+    return `${prettyTheme(selectedThemes[0])} +${selectedThemes.length - 1}`;
+  }
+
+  function describeSet(set: SavedSet): string {
+    const parts = [`${set.count} positions`, `${set.minRating}–${set.maxRating}`];
+    if (set.themes.length > 0) {
+      const shown = set.themes.slice(0, 3).map(prettyTheme).join(', ');
+      parts.push(set.themes.length > 3 ? `${shown} +${set.themes.length - 3}` : shown);
+    }
+    return parts.join(' · ');
+  }
+
+  function newSetId(): string {
+    return `set-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  async function startFiltered(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      const wanted = startCount;
+      const low = Math.min(minRating, maxRating);
+      const high = Math.max(minRating, maxRating);
+      count = wanted;
+      minRating = low;
+      maxRating = high;
+
+      if (!activePack) {
+        // No pack installed: the built-in sample still gives a usable session.
+        app.startSession(shuffle(SAMPLE_PUZZLES).slice(0, wanted), 'pack', 'Sample pack');
+        return;
+      }
+
+      const items = await app.sampleFiltered({
+        packPath: activePack.path,
+        themes: selectedThemes,
+        minRating: low,
+        maxRating: high,
+        count: wanted,
+      });
+      if (items.length === 0) {
+        app.notify('No positions match those filters');
+        return;
+      }
+      app.startSession(items, 'pack', themeLabel() ?? `${activePack.name} · custom`);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function replaySet(set: SavedSet): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      const items = await app.sampleFiltered({
+        packPath: set.packPath,
+        themes: set.themes,
+        minRating: set.minRating,
+        maxRating: set.maxRating,
+        count: set.count,
+      });
+      if (items.length === 0) {
+        app.notify('No positions match this set. Is its pack still installed?');
+        return;
+      }
+      app.startSession(items, 'pack', set.name);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function saveCurrentSet(): void {
+    if (!activePack) {
+      app.notify('Install a puzzle pack to save a filtered set');
+      return;
+    }
+    const suggested = themeLabel() ?? `${activePack.name} drill`;
+    const name = prompt('Name this set', suggested);
+    if (!name?.trim()) return;
+    app.addSet({
+      id: newSetId(),
+      name: name.trim(),
+      packPath: activePack.path,
+      themes: [...selectedThemes],
+      minRating: Math.min(minRating, maxRating),
+      maxRating: Math.max(minRating, maxRating),
+      count: startCount,
+    });
+    app.notify('Set saved');
+  }
 
   async function quickStart(count: number, label = 'Quick start'): Promise<void> {
     if (busy) return;
@@ -129,6 +285,110 @@
     </button>
   </div>
 
+  <div class="card stack">
+    <div class="spread">
+      <div>
+        <h2 class="section">New session</h2>
+        <p class="muted small">Pick a pack, motifs and a rating band.</p>
+      </div>
+      {#if app.packs.length > 0}
+        <select bind:value={selectedPack} aria-label="Puzzle pack">
+          {#each app.packs as pack (pack.path)}
+            <option value={pack.path}>{pack.name}</option>
+          {/each}
+        </select>
+      {:else}
+        <span class="tag">sample pack · {SAMPLE_PUZZLES.length}</span>
+      {/if}
+    </div>
+
+    <div class="fields">
+      <label class="field">
+        <span>Positions</span>
+        <input type="number" min="1" max="200" bind:value={count} />
+      </label>
+      <label class="field">
+        <span>Min rating</span>
+        <input type="number" min="400" max="3500" step="50" bind:value={minRating} />
+      </label>
+      <label class="field">
+        <span>Max rating</span>
+        <input type="number" min="400" max="3500" step="50" bind:value={maxRating} />
+      </label>
+    </div>
+
+    {#if activePack}
+      <div class="themes">
+        <div class="spread">
+          <h3 class="sub">Motifs</h3>
+          <input
+            class="search"
+            type="text"
+            placeholder="Search motifs…"
+            bind:value={themeSearch}
+            aria-label="Search motifs"
+          />
+        </div>
+        {#if themesLoading}
+          <p class="muted small">Loading motifs…</p>
+        {:else if themes.length === 0}
+          <p class="muted small">
+            This pack has no theme index; rating filters still work.
+          </p>
+        {:else}
+          <div class="chips">
+            {#each visibleThemes as theme (theme.id)}
+              <button
+                class="chip-btn"
+                class:on={selectedThemes.includes(theme.name)}
+                onclick={() => toggleTheme(theme.name)}
+              >
+                {theme.name}
+              </button>
+            {/each}
+          </div>
+          {#if selectedThemes.length > 0}
+            <button class="link" onclick={() => (selectedThemes = [])}>
+              Clear motifs ({selectedThemes.length})
+            </button>
+          {/if}
+        {/if}
+      </div>
+    {/if}
+
+    <div class="row">
+      <button class="btn primary" onclick={startFiltered} disabled={busy}>
+        Start {startCount} position{startCount === 1 ? '' : 's'}
+      </button>
+      {#if activePack}
+        <button class="btn" onclick={saveCurrentSet} disabled={busy}>Save this set</button>
+      {/if}
+    </div>
+  </div>
+
+  {#if app.sets.length > 0}
+    <div class="card stack">
+      <h2 class="section">Saved sets</h2>
+      <div class="saved">
+        {#each app.sets as set (set.id)}
+          <div class="saved-item">
+            <button class="saved-play" onclick={() => replaySet(set)} disabled={busy}>
+              <strong>{set.name}</strong>
+              <span class="muted small">{describeSet(set)}</span>
+            </button>
+            <button
+              class="link"
+              onclick={() => app.removeSet(set.id)}
+              aria-label={`Delete ${set.name}`}
+            >
+              Delete
+            </button>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
   <div class="metrics">
     <div class="metric">
       <span class="value">{app.solvedTotal}</span>
@@ -227,6 +487,110 @@
   }
 
   .action :global(svg) {
+    color: var(--accent);
+  }
+
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    max-width: 460px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .field input {
+    width: 100%;
+  }
+
+  .themes {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+
+  .sub {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .search {
+    flex: 1;
+    min-width: 160px;
+    max-width: 260px;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 168px;
+    overflow-y: auto;
+    padding: 2px;
+  }
+
+  .chip-btn {
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 12px;
+    text-transform: capitalize;
+    cursor: pointer;
+  }
+
+  .chip-btn:hover {
+    border-color: #33404f;
+    color: var(--text);
+  }
+
+  .chip-btn.on {
+    background: color-mix(in srgb, var(--accent) 20%, var(--panel-2));
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .saved {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+
+  .saved-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel-2);
+  }
+
+  .saved-play {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .saved-play:hover strong {
     color: var(--accent);
   }
 
