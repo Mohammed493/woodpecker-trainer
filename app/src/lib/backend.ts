@@ -87,6 +87,21 @@ export async function listPacks(): Promise<PackSummary[]> {
   return call<PackSummary[]>('list_packs');
 }
 
+/** Bind the loopback listener used by the Google sign-in redirect. */
+export async function oauthBegin(): Promise<number> {
+  return call<number>('oauth_begin');
+}
+
+/** Wait for the browser redirect and return its path plus query string. */
+export async function oauthWait(): Promise<string> {
+  return call<string>('oauth_wait');
+}
+
+/** Stop waiting for the browser redirect. */
+export async function oauthCancel(): Promise<void> {
+  return call<void>('oauth_cancel');
+}
+
 /** Theme names available in a pack, for the themed-drill picker. */
 export async function packThemes(path: string): Promise<PackTheme[]> {
   if (!isTauri) return [];

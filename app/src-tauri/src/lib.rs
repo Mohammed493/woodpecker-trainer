@@ -1,12 +1,39 @@
 //! Desktop shell: exposes puzzle packs and courses to the Svelte frontend.
 
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use wt_pack::query::{self, PuzzleFilter};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+
+/// Fixed loopback port for the Google OAuth redirect; add this exact URL to Supabase.
+const OAUTH_PORT: u16 = 8765;
+const OAUTH_TIMEOUT: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+struct OAuthState {
+    listener: Mutex<Option<TcpListener>>,
+    cancelled: Arc<AtomicBool>,
+}
+
+const CALLBACK_PAGE: &str = r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Woodpecker Trainer</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e1116;color:#e8edf4;
+font-family:'Segoe UI',system-ui,sans-serif}
+main{max-width:420px;padding:32px;text-align:center}
+h1{font-size:20px;margin:0 0 8px}
+p{color:#9aa7b8;line-height:1.5;margin:0}
+</style></head>
+<body><main><h1>Sign-in complete</h1>
+<p>You can close this tab and return to Woodpecker Trainer.</p></main></body></html>"#;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -307,10 +334,103 @@ fn data_directory(app: AppHandle) -> Result<String, String> {
     Ok(data_dir(&app)?.to_string_lossy().to_string())
 }
 
+#[tauri::command]
+fn oauth_begin(state: tauri::State<'_, OAuthState>) -> Result<u16, String> {
+    let listener = TcpListener::bind(("127.0.0.1", OAUTH_PORT))
+        .map_err(|e| format!("cannot listen on 127.0.0.1:{OAUTH_PORT}: {e}"))?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    state.cancelled.store(false, Ordering::SeqCst);
+    *state
+        .listener
+        .lock()
+        .map_err(|_| "sign-in state is poisoned")? = Some(listener);
+    Ok(OAUTH_PORT)
+}
+
+#[tauri::command]
+fn oauth_cancel(state: tauri::State<'_, OAuthState>) {
+    state.cancelled.store(true, Ordering::SeqCst);
+    if let Ok(mut listener) = state.listener.lock() {
+        listener.take();
+    }
+}
+
+#[tauri::command]
+async fn oauth_wait(state: tauri::State<'_, OAuthState>) -> Result<String, String> {
+    let listener = state
+        .listener
+        .lock()
+        .map_err(|_| "sign-in state is poisoned")?
+        .take()
+        .ok_or("sign-in was not started")?;
+    let cancelled = state.cancelled.clone();
+    tauri::async_runtime::spawn_blocking(move || wait_for_oauth(listener, cancelled))
+        .await
+        .map_err(|e| format!("sign-in task failed: {e}"))?
+}
+
+fn wait_for_oauth(listener: TcpListener, cancelled: Arc<AtomicBool>) -> Result<String, String> {
+    let deadline = Instant::now() + OAUTH_TIMEOUT;
+    loop {
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+                let mut buffer = [0u8; 8192];
+                let read = match stream.read(&mut buffer) {
+                    Ok(0) => continue,
+                    Ok(read) => read,
+                    Err(_) => continue,
+                };
+                let request = String::from_utf8_lossy(&buffer[..read]);
+                let target = request
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/")
+                    .to_string();
+
+                if target.starts_with("/callback") {
+                    write_http(&mut stream, 200, "OK", CALLBACK_PAGE)?;
+                    return Ok(target);
+                }
+                write_http(&mut stream, 404, "Not Found", "Not found")?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err("Google sign-in timed out".into());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
+fn write_http(
+    stream: &mut std::net::TcpStream,
+    status: u16,
+    reason: &str,
+    body: &str,
+) -> Result<(), String> {
+    let response = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(response.as_bytes())
+        .map_err(|e| e.to_string())?;
+    stream.flush().map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(OAuthState::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             list_packs,
             import_pack,
@@ -324,8 +444,68 @@ pub fn run() {
             import_course_base64,
             open_course,
             delete_course,
-            data_directory
+            data_directory,
+            oauth_begin,
+            oauth_wait,
+            oauth_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Woodpecker Trainer");
+}
+
+#[cfg(test)]
+mod oauth_tests {
+    use super::*;
+
+    fn listener() -> (TcpListener, u16) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        (listener, port)
+    }
+
+    #[test]
+    fn captures_the_callback_target() {
+        let (listener, port) = listener();
+        let waiter = std::thread::spawn(move || {
+            wait_for_oauth(listener, Arc::new(AtomicBool::new(false)))
+        });
+
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            stream,
+            "GET /callback?code=abc123 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        )
+        .unwrap();
+        stream.flush().unwrap();
+
+        assert_eq!(waiter.join().unwrap().unwrap(), "/callback?code=abc123");
+    }
+
+    #[test]
+    fn ignores_other_paths_until_the_callback() {
+        let (listener, port) = listener();
+        let waiter = std::thread::spawn(move || {
+            wait_for_oauth(listener, Arc::new(AtomicBool::new(false)))
+        });
+
+        let mut favicon = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(favicon, "GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut response = [0u8; 256];
+        let _ = favicon.read(&mut response);
+        drop(favicon);
+
+        let mut callback = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(callback, "GET /callback?code=xyz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        callback.flush().unwrap();
+
+        assert_eq!(waiter.join().unwrap().unwrap(), "/callback?code=xyz");
+    }
+
+    #[test]
+    fn cancellation_stops_the_listener() {
+        let (listener, _) = listener();
+        let cancelled = Arc::new(AtomicBool::new(true));
+        assert!(wait_for_oauth(listener, cancelled).is_err());
+    }
 }

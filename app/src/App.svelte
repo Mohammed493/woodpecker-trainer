@@ -2,6 +2,7 @@
   import './app.css';
   import Icon from './lib/Icon.svelte';
   import { app, type Route } from './lib/stores.svelte';
+  import { auth } from './lib/auth.svelte';
   import Home from './lib/screens/Home.svelte';
   import Train from './lib/screens/Train.svelte';
   import Summary from './lib/screens/Summary.svelte';
@@ -10,6 +11,7 @@
   import Settings from './lib/screens/Settings.svelte';
 
   app.load();
+  auth.init();
   void app.loadLibrary();
 
   const nav: { route: Route; label: string; icon: 'home' | 'play' | 'book' | 'chart' | 'gear' }[] = [
@@ -53,8 +55,29 @@
     </nav>
 
     <div class="side-foot">
-      <span class="tag">v0.1</span>
-      <span class="tag">GPL-3.0</span>
+      {#if auth.configured}
+        <button
+          class="account"
+          onclick={() => go('settings')}
+          title={auth.signedIn ? `Signed in as ${auth.email}` : 'Sign in with Google'}
+        >
+          {#if auth.signedIn && auth.avatar}
+            <img class="avatar" src={auth.avatar} alt="" referrerpolicy="no-referrer" />
+          {:else if auth.signedIn}
+            <span class="avatar fallback">{auth.initials}</span>
+          {:else}
+            <span class="avatar fallback">G</span>
+          {/if}
+          <span class="who">
+            <strong>{auth.signedIn ? auth.name : 'Sign in'}</strong>
+            <small>{auth.signedIn ? (auth.syncing ? 'Syncing…' : 'Google account') : 'with Google'}</small>
+          </span>
+        </button>
+      {/if}
+      <div class="tags">
+        <span class="tag">v0.1</span>
+        <span class="tag">GPL-3.0</span>
+      </div>
     </div>
   </aside>
 
@@ -172,7 +195,72 @@
   .side-foot {
     margin-top: auto;
     display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .tags {
+    display: flex;
     gap: 6px;
+  }
+
+  .account {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .account:hover {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  }
+
+  .avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    flex: none;
+    object-fit: cover;
+    border: 1px solid var(--line);
+  }
+
+  .avatar.fallback {
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent);
+    font-weight: 700;
+    font-size: 13px;
+  }
+
+  .who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+  }
+
+  .who strong,
+  .who small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .who strong {
+    font-size: 13px;
+  }
+
+  .who small {
+    font-size: 11px;
+    color: var(--muted);
   }
 
   .main {

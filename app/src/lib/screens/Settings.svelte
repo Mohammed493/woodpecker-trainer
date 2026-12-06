@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '../stores.svelte';
+  import { auth } from '../auth.svelte';
   import { SAMPLE_PUZZLES } from '../sample';
   import {
     isTauri,
@@ -180,6 +181,82 @@
     <h1 class="screen-title">Settings</h1>
     <p class="screen-sub">Training rules, board feel and data.</p>
   </header>
+
+  <div class="card stack">
+    <div class="spread">
+      <h2 class="section">Account</h2>
+      <span class="tag">{auth.signedIn ? 'Google' : 'Optional'}</span>
+    </div>
+
+    {#if !auth.configured}
+      <p class="muted">
+        Google sign-in is not configured in this build. Add
+        <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to
+        <code>app/.env.local</code>, then rebuild. Setup steps are in
+        <code>docs/AUTH.md</code>.
+      </p>
+    {:else if auth.signedIn}
+      <div class="account">
+        {#if auth.avatar}
+          <img class="avatar" src={auth.avatar} alt="" referrerpolicy="no-referrer" />
+        {:else}
+          <span class="avatar fallback">{auth.initials}</span>
+        {/if}
+        <div class="who">
+          <strong>{auth.name}</strong>
+          <span class="muted small">{auth.email}</span>
+        </div>
+      </div>
+      <p class="muted small">
+        {#if auth.syncing}
+          Syncing progress…
+        {:else if auth.lastSyncedAt}
+          Last synced {new Date(auth.lastSyncedAt).toLocaleString()}
+        {:else}
+          Not synced yet
+        {/if}
+        · Progress, cycles, saved sets and streaks sync. Board settings stay on this device.
+      </p>
+      {#if auth.syncError}
+        <p class="error small">{auth.syncError}</p>
+      {/if}
+      <div class="row">
+        <button class="btn" onclick={() => auth.syncProgress()} disabled={auth.syncing || auth.busy}>
+          Sync now
+        </button>
+        <button class="btn ghost" onclick={() => auth.signOut()} disabled={auth.busy}>
+          Sign out
+        </button>
+      </div>
+    {:else}
+      <p class="muted">
+        Sign in with Google to keep progress in sync across devices. Training works fully offline
+        without an account.
+      </p>
+      {#if auth.waiting}
+        <p class="muted small">Waiting for Google in your browser…</p>
+        <div class="row">
+          <button class="btn ghost" onclick={() => auth.cancelSignIn()}>Cancel</button>
+        </div>
+      {:else}
+        <div class="row">
+          <button
+            class="btn primary"
+            onclick={() => auth.signInWithGoogle()}
+            disabled={auth.busy || !auth.desktopOnly}
+          >
+            Continue with Google
+          </button>
+          {#if !auth.desktopOnly}
+            <span class="muted small">Sign-in is available in the desktop app.</span>
+          {/if}
+        </div>
+      {/if}
+      {#if auth.error}
+        <p class="error small">{auth.error}</p>
+      {/if}
+    {/if}
+  </div>
 
   <div class="card stack">
     <h2 class="section">Answer mode</h2>
@@ -390,6 +467,50 @@
   .section {
     margin: 0;
     font-size: 16px;
+  }
+
+  .account {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    object-fit: cover;
+    flex: none;
+  }
+
+  .avatar.fallback {
+    display: grid;
+    place-items: center;
+    background: var(--panel-2);
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .who strong,
+  .who span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  code {
+    font-size: 12px;
+    background: var(--bg-2);
+    padding: 1px 5px;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
   }
 
   .modes {

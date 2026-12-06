@@ -21,8 +21,10 @@
     "vite": "^8.3.6"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "chess.js": "^1.4.0",
     "chessground": "^9.2.1"
   }

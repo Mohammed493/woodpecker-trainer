@@ -1,7 +1,13 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { app } from '../stores.svelte';
+  import { auth } from '../auth.svelte';
   import { formatDuration, formatMs, median, percent, shuffle } from '../format';
   import type { Puzzle } from '../types';
+
+  onMount(() => {
+    auth.scheduleSync();
+  });
 
   const summary = $derived(app.summary);
   const cycle = $derived(summary?.cycle);

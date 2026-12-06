@@ -361,6 +361,16 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 
 ## 13. Implementation log
 
+**2026-12-06**
+
+- Optional **Google-only sign-in** with Supabase. The desktop app opens the system browser, catches the OAuth redirect on a fixed loopback listener (`127.0.0.1:8765/callback`), and exchanges the PKCE code in-app; the session is persisted and refreshed by supabase-js. New Rust commands `oauth_begin`, `oauth_wait`, `oauth_cancel` (3 tests) plus `tauri-plugin-opener`.
+- Two-way progress sync of puzzle progress, session history, cycle records, saved sets and streak days. The client merges before writing: latest `lastSeen` per position, unioned history/cycles/sets/streaks, local wins ties. Sync runs on sign-in, on demand (`Sync now`) and in the background after a session ends.
+- Schema: `supabase/migrations/20261206000000_progress.sql` — one `public.progress` row per account, RLS with four owner-only policies, applied to project `fkwxjuzhupjxidyvvsds` (eu-west-2) and verified (`rls=true`, 4 policies).
+- UI: Account panel in Settings (avatar/initials, email, sync state, Sync now, Sign out, setup hint when unconfigured) and an account chip in the sidebar footer. Board settings, installed packs and the in-flight session stay device-local.
+- CSP now allows `https://*.supabase.co` and `https:` images (Google avatars); credentials live in gitignored `app/.env.local`, documented in `docs/AUTH.md`.
+- Verified: `svelte-check` 0 errors, `vite build` clean, `cargo test -p woodpecker` green.
+- Pending: anon key in `.env.local`, Google provider credentials in Supabase, then a rebuild + live sign-in check.
+
 **2026-11-24**
 
 - Home: **New session** panel with pack selector, a searchable picker for all 70 Lichess motifs, rating band, position count and Start. Filtered drills call `sample_pack` with the pack's theme index; with no pack installed the panel falls back to the built-in sample.

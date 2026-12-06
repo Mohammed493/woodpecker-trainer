@@ -74,6 +74,20 @@ cargo run -p wt-cli -- course import "<book.pgn>" --out courses/book.wcourse --n
 
 Packs and courses are then installed from **Settings → Data** inside the app.
 
+### Optional Google sign-in
+
+Sign-in is optional; the trainer works fully offline. To enable it, create a Supabase
+project, run the SQL in `supabase/migrations/`, enable the Google provider and copy
+`app/.env.example` to `app/.env.local` with your project URL and anon public key. Full
+steps, including the desktop `http://127.0.0.1:8765/callback` redirect: [`docs/AUTH.md`](docs/AUTH.md).
+
+```bash
+cp app/.env.example app/.env.local   # then fill in the two values
+```
+
+Neither the anon key nor any other credential is committed, and the service-role key is
+never used by the app.
+
 Build Windows installers with:
 
 ```bash
