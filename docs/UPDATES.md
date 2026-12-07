@@ -8,7 +8,10 @@ The Windows build updates itself from GitHub Releases. The flow is:
 3. Tauri downloads the NSIS installer, verifies its minisign signature against the public key in
    `tauri.conf.json`, runs it in passive mode, and relaunches the app.
 
-Android is not covered by the updater; ship a new APK or use a store channel.
+Android is not covered by the updater; ship a new APK or use a store channel. Both plugins are
+desktop-only dependencies in `Cargo.toml` and their permissions live in
+`capabilities/desktop.json`, which is limited to Windows, macOS and Linux, so Android builds
+neither compile the updater nor expose it to the frontend.
 
 ## Signing key
 

@@ -17,8 +17,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.43", features = ["bundled"] }
@@ -26,3 +24,8 @@ wt-pack = { path = "../../crates/pack" }
 wt-course = { path = "../../crates/course" }
 anyhow = "1"
 base64 = "0.22"
+
+# Desktop only: the updater has no mobile support, and Android installs new APKs.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
