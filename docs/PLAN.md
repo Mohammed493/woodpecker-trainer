@@ -363,13 +363,14 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 
 **2026-12-06**
 
-- Optional **Google-only sign-in** with Supabase. The desktop app opens the system browser, catches the OAuth redirect on a fixed loopback listener (`127.0.0.1:8765/callback`), and exchanges the PKCE code in-app; the session is persisted and refreshed by supabase-js. New Rust commands `oauth_begin`, `oauth_wait`, `oauth_cancel` (3 tests) plus `tauri-plugin-opener`.
+- Optional **Google-only sign-in** with Supabase. The desktop app opens the system browser, catches the OAuth redirect on an OS-assigned loopback port (`http://127.0.0.1:<port>/callback`), and exchanges the PKCE code in-app; the session is persisted and refreshed by supabase-js. New Rust commands `oauth_begin`, `oauth_wait`, `oauth_cancel` (3 tests) plus `tauri-plugin-opener`.
+- The first build used a fixed port (8765), which failed on this machine because AnkiConnect owns it; the bind error was also mislabelled as a network error by the client's message mapping. The listener now asks the OS for a free port, and only genuine fetch failures map to the network message. Supabase accepts loopback redirects on any port, so no dashboard entry is needed.
 - Two-way progress sync of puzzle progress, session history, cycle records, saved sets and streak days. The client merges before writing: latest `lastSeen` per position, unioned history/cycles/sets/streaks, local wins ties. Sync runs on sign-in, on demand (`Sync now`) and in the background after a session ends.
 - Schema: `supabase/migrations/20261206000000_progress.sql` — one `public.progress` row per account, RLS with four owner-only policies, applied to project `fkwxjuzhupjxidyvvsds` (eu-west-2) and verified (`rls=true`, 4 policies).
 - UI: Account panel in Settings (avatar/initials, email, sync state, Sync now, Sign out, setup hint when unconfigured) and an account chip in the sidebar footer. Board settings, installed packs and the in-flight session stay device-local.
 - CSP now allows `https://*.supabase.co` and `https:` images (Google avatars); credentials live in gitignored `app/.env.local`, documented in `docs/AUTH.md`.
-- Verified: `svelte-check` 0 errors, `vite build` clean, `cargo test -p woodpecker` green.
-- Pending: anon key in `.env.local`, Google provider credentials in Supabase, then a rebuild + live sign-in check.
+- Verified end to end on the desktop build: Google sign-in created `auth.users` + one Google identity, the first snapshot (16 KB) landed in `public.progress`, Settings showed the account with a last-synced time, and the session survived a page reload. `svelte-check` 0 errors, `vite build` clean, `cargo test -p woodpecker` green.
+- Next: background sync check after a real training session; PWA sign-in (redirect flow) is still desktop-only.
 
 **2026-11-24**
 

@@ -49,17 +49,14 @@ its own row.
 3. In Supabase, open **Authentication → Providers → Google**, enable it, and paste the
    Google client ID and client secret.
 
-### 4. Allow the desktop callback
+### 4. Loopback redirect
 
-In **Authentication → URL Configuration**, add this exact redirect URL:
+Nothing to configure. At sign-in the desktop app binds a free port on `127.0.0.1` and passes
+`http://127.0.0.1:<port>/callback` to Supabase, which accepts loopback redirects on any port
+(RFC 8252). The listener closes as soon as the browser returns, so it cannot collide with
+AnkiConnect or any other program that uses a fixed port such as 8765.
 
-```
-http://127.0.0.1:8765/callback
-```
-
-The desktop app listens on that loopback port only while a sign-in is in progress and shuts
-the listener as soon as the browser returns. If another program already uses port 8765,
-close it and try again.
+If you later maintain an explicit redirect allow-list, add `http://127.0.0.1:*/callback`.
 
 ### 5. Configure the build
 
@@ -91,9 +88,9 @@ the flow uses the desktop app's loopback listener and the system browser.
 
 ## How sign-in works
 
-1. The app starts a listener on `127.0.0.1:8765`.
+1. The app binds a free loopback port on `127.0.0.1` (for example `127.0.0.1:53187`).
 2. Supabase returns a PKCE authorization URL; the app opens it in the system browser.
-3. Google authenticates the user; Supabase redirects back to `127.0.0.1:8765/callback?code=…`.
+3. Google authenticates the user; Supabase redirects back to `127.0.0.1:<port>/callback?code=…`.
 4. The Rust command returns the code to the app, which exchanges it for a session using the
    PKCE verifier kept in the app.
 5. The session is persisted in the app's local storage and refreshed automatically.
@@ -104,8 +101,8 @@ The browser tab never receives the refresh token; only the app exchanges the one
 
 | Symptom | Fix |
 |---|---|
-| `cannot listen on 127.0.0.1:8765` | Another process uses the port. Close it or change `OAUTH_PORT` in `app/src-tauri/src/lib.rs` and the Supabase redirect URL together. |
+| `cannot open a loopback listener` | Very rare; restart the app. The app uses an OS-assigned port, so another program cannot be holding it. |
 | `redirect_uri_mismatch` from Google | The Supabase callback URI is missing from the Google OAuth client, or the project ref is wrong. |
-| Supabase says the redirect is not allowed | Add `http://127.0.0.1:8765/callback` under Authentication → URL Configuration. |
+| Supabase says the redirect is not allowed | Only if you added an explicit allow-list: include `http://127.0.0.1:*/callback`. |
 | Button says the build is not configured | `app/.env.local` is missing, or the app was built before the values were added. Rebuild. |
 | `Cannot reach Supabase` | Network/firewall issue; the desktop app's CSP already allows `https://*.supabase.co`. |

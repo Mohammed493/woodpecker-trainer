@@ -142,7 +142,7 @@ function friendlyError(error: unknown): string {
   }
 
   if (/cancel/i.test(message)) return 'Sign-in cancelled';
-  if (/failed to fetch|network|load failed/i.test(message)) {
+  if (/failed to fetch|load failed|network ?error|err_(internet|name|connection|timed)/i.test(message)) {
     return 'Cannot reach Supabase. Check your connection and try again.';
   }
   return message || 'Something went wrong';
@@ -273,6 +273,7 @@ export class AuthState {
       app.notify('Signed in');
       await this.syncProgress();
     } catch (error) {
+      console.error('[auth] sign-in failed', error);
       this.error = friendlyError(error);
       await oauthCancel().catch(() => {});
     } finally {

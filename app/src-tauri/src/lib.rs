@@ -13,8 +13,8 @@ use wt_pack::query::{self, PuzzleFilter};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 
-/// Fixed loopback port for the Google OAuth redirect; add this exact URL to Supabase.
-const OAUTH_PORT: u16 = 8765;
+/// The OAuth redirect uses a loopback listener on an OS-assigned free port, so it never
+/// collides with another program (AnkiConnect, for example, owns 8765).
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
@@ -336,15 +336,19 @@ fn data_directory(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 fn oauth_begin(state: tauri::State<'_, OAuthState>) -> Result<u16, String> {
-    let listener = TcpListener::bind(("127.0.0.1", OAUTH_PORT))
-        .map_err(|e| format!("cannot listen on 127.0.0.1:{OAUTH_PORT}: {e}"))?;
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|e| format!("cannot open a loopback listener: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("cannot read the loopback address: {e}"))?
+        .port();
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     state.cancelled.store(false, Ordering::SeqCst);
     *state
         .listener
         .lock()
         .map_err(|_| "sign-in state is poisoned")? = Some(listener);
-    Ok(OAUTH_PORT)
+    Ok(port)
 }
 
 #[tauri::command]
