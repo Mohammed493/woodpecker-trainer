@@ -113,12 +113,14 @@
     <div class="chapters">
       {#each course.chapters as chapter (chapter.name)}
         {@const history = historyOf(chapter)}
+        {@const paused = app.parkedForSet(setKeyOf(chapter))}
         <div class="chapter-block">
           <div class="chapter" class:pending={!trainable(chapter)}>
             <div class="info">
               <div class="row">
                 <strong>{chapter.name}</strong>
                 {#if chapter.level}<span class="tag">{levelLabel(chapter.level)}</span>{/if}
+                {#if paused}<span class="tag paused">Paused</span>{/if}
                 {#if chapter.kind === 'exercises' && chapter.items.length > 0}
                   <span class="tag">
                     {#if history.length > 0}
@@ -154,9 +156,15 @@
                 </button>
               {/if}
               {#if trainable(chapter)}
-                <button class="btn primary" onclick={() => startChapter(chapter)}>
-                  Start cycle {nextCycleNumber(chapter)}
-                </button>
+                {#if paused}
+                  <button class="btn primary" onclick={() => app.resumeParked(paused.id)}>
+                    Resume cycle {paused.cycle ?? nextCycleNumber(chapter)}
+                  </button>
+                {:else}
+                  <button class="btn primary" onclick={() => startChapter(chapter)}>
+                    Start cycle {nextCycleNumber(chapter)}
+                  </button>
+                {/if}
               {/if}
             </div>
           </div>
@@ -235,6 +243,11 @@
 
   .chapter.pending {
     opacity: 0.7;
+  }
+
+  .paused {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+    color: var(--accent);
   }
 
   .info {

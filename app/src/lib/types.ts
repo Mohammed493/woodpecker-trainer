@@ -66,6 +66,17 @@ export interface Session {
   chapter?: string;
 }
 
+/**
+ * A session set aside when another one starts, so a Woodpecker cycle survives a
+ * detour through a Lichess drill (and an app restart). Local to this device.
+ */
+export interface ParkedSession extends Session {
+  /** Stable id for resume/discard actions. */
+  id: string;
+  /** When the session was set aside. */
+  parkedAt: number;
+}
+
 /** One completed pass over a book set. */
 export interface CycleRecord {
   setKey: string;

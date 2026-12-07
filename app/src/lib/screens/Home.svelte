@@ -240,6 +240,22 @@
   function abandon(): void {
     app.abandon();
   }
+
+  function pausedWhen(at: number): string {
+    const date = new Date(at);
+    const now = new Date();
+    const sameDay =
+      date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth() &&
+      date.getDate() === now.getDate();
+    return sameDay
+      ? `paused ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
+      : `paused ${date.toLocaleDateString()}`;
+  }
+
+  function attemptsText(attempts: number): string {
+    return `${attempts} attempt${attempts === 1 ? '' : 's'}`;
+  }
 </script>
 
 <section class="stack">
@@ -255,12 +271,43 @@
         <h2 class="continue-title">{continueSession.label}</h2>
         <p class="muted">
           Position {Math.min(continueSession.index + 1, continueSession.items.length)} of
-          {continueSession.items.length} · {continueSession.results.length} solved attempts
+          {continueSession.items.length} · {attemptsText(continueSession.results.length)}{#if continueSession.cycle}
+            · cycle {continueSession.cycle}{/if}
         </p>
       </div>
       <div class="row">
         <button class="btn primary" onclick={resume}>Resume</button>
         <button class="btn ghost" onclick={abandon}>Discard</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if app.parked.length > 0}
+    <div class="card stack">
+      <div class="spread">
+        <div>
+          <h2 class="section">Paused sessions</h2>
+          <p class="muted small">
+            Set aside when you started something else. Progress is kept; resume any time.
+          </p>
+        </div>
+        <span class="tag">{app.parked.length}</span>
+      </div>
+      <div class="saved">
+        {#each app.parked as paused (paused.id)}
+          <div class="saved-item">
+            <button class="saved-play" onclick={() => app.resumeParked(paused.id)}>
+              <strong>{paused.label}</strong>
+              <span class="muted small">
+                Position {Math.min(paused.index + 1, paused.items.length)} of {paused.items.length}
+                · {attemptsText(paused.results.length)}
+                {#if paused.cycle}· cycle {paused.cycle}{/if}
+              </span>
+              <span class="muted small">{pausedWhen(paused.parkedAt)}</span>
+            </button>
+            <button class="link" onclick={() => app.discardParked(paused.id)}>Discard</button>
+          </div>
+        {/each}
       </div>
     </div>
   {/if}

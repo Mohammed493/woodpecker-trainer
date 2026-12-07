@@ -26,6 +26,8 @@ Desktop: left sidebar. Mobile: bottom tab bar (Home, Train, Courses, Stats, More
 ## 2. Home
 
 - **Continue** card: the active cycle or unfinished session, with progress and time.
+- **Paused sessions** card: sessions set aside when another one started (up to five), each with
+  Resume and Discard. A paused cycle is also reachable from its chapter in Courses.
 - **Today** row: due reviews, streak, daily goal ring.
 - **Quick start** buttons: *Train 10*, *Weakness mix*, *Speed round*.
 - **Recent** list: last five sessions with accuracy and time.
@@ -103,7 +105,9 @@ Rules:
 - Full-line mode: the user plays every solver move; wrong at any point fails the attempt.
 
 Persistence: after each attempt, write `attempts` + `reviews`; sync the session cursor so closing
-the app resumes at the same position.
+the app resumes at the same position. Starting another session parks the current one locally
+instead of discarding it: per-position timers restart on resume, so paused time never counts,
+and a cycle is recorded only after a full pass over every position.
 
 ---
 

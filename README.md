@@ -14,6 +14,7 @@ Rust + Tauri, with one Svelte UI that runs on desktop, Android and the web.
 The Woodpecker Method works by re-solving the same set faster each cycle until the patterns are automatic. Existing tools either lock the method to one book, or lock you to one platform. This project keeps the method open:
 
 - train the same set in timed cycles with target times and full history
+- pause any session and come back to it — a cycle survives a detour into a Lichess drill
 - drill any motif from the Lichess library, weighted by your weaknesses
 - import any PGN book as a course
 - works offline; no account, no tracking
@@ -107,10 +108,10 @@ Lichess puzzle database and any PGN you have the right to use.
 
 Working today: pack build/import/sample, themed drills with motif and rating filters,
 saved sets, PGN course import, chessground trainer with key-move and full-line modes,
-Woodpecker cycles with targets and history, spaced review, stats with a motif breakdown,
-progress export/import, optional Google sign-in with Supabase sync, a Tauri desktop shell,
-Windows MSI/NSIS installers, and a signed arm64 Android release APK. Remaining for v1: the
-PWA data path.
+Woodpecker cycles with targets and history, pause/resume for any session, spaced review,
+stats with a motif breakdown, progress export/import, optional Google sign-in with Supabase
+sync, a Tauri desktop shell, Windows MSI/NSIS installers, and a signed arm64 Android release
+APK. Remaining for v1: the PWA data path.
 
 ## License
 

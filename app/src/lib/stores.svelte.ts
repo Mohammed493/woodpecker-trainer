@@ -1,4 +1,4 @@
-import type { Attempt, CycleRecord, Outcome, Puzzle, Session } from './types';
+import type { Attempt, CycleRecord, Outcome, ParkedSession, Puzzle, Session } from './types';
 import { listCourses, listPacks, samplePack, type CourseSummary, type PackSummary } from './backend';
 
 export type Route = 'home' | 'train' | 'summary' | 'courses' | 'stats' | 'settings';
@@ -18,6 +18,8 @@ export interface Settings {
 export const CYCLE_FLOOR_SECONDS = 3;
 /** First-cycle allowance: the book's 12 s per position. */
 export const CYCLE_BASE_SECONDS = 12;
+/** How many set-aside sessions Home keeps. */
+export const MAX_PARKED_SESSIONS = 5;
 
 export interface PuzzleProgress {
   attempts: number;
@@ -74,6 +76,7 @@ interface Persisted {
   sets: SavedSet[];
   streak: { days: string[]; current: number };
   session: Session | null;
+  parked: ParkedSession[];
 }
 
 const DEFAULTS: Settings = {
@@ -100,6 +103,8 @@ class AppState {
   sets = $state<SavedSet[]>([]);
   streakDays = $state<string[]>([]);
   session = $state<Session | null>(null);
+  /** Sessions set aside when another one started; resumable from Home and Courses. */
+  parked = $state<ParkedSession[]>([]);
   summary = $state<{
     label: string;
     kind: Session['kind'];
@@ -133,6 +138,7 @@ class AppState {
       if (data.sets) this.sets = data.sets;
       if (data.streak?.days) this.streakDays = data.streak.days;
       if (data.session) this.session = data.session;
+      if (Array.isArray(data.parked)) this.parked = data.parked;
     } catch {
       // Corrupt storage: start clean rather than block the app.
     }
@@ -148,6 +154,7 @@ class AppState {
       sets: this.sets,
       streak: { days: this.streakDays, current: this.currentStreak },
       session: this.session,
+      parked: this.parked,
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -200,6 +207,8 @@ class AppState {
     targetMs?: number,
     extras: Pick<Session, 'setKey' | 'cycle' | 'course' | 'chapter'> = {},
   ): void {
+    // Keep the session in progress instead of losing it; it can be resumed from Home.
+    this.parkCurrent();
     this.session = {
       kind,
       label,
@@ -213,6 +222,71 @@ class AppState {
     this.summary = null;
     this.route = 'train';
     this.save();
+  }
+
+  /**
+   * Set the active session aside so another one can start. A session whose first
+   * position was not touched yet has nothing worth keeping.
+   * The per-position timers restart on resume, so paused time never counts.
+   */
+  private parkCurrent(): void {
+    const session = this.session;
+    if (!session) return;
+    if (session.results.length === 0 && session.index === 0) return;
+    this.parkSession(session);
+  }
+
+  private parkSession(session: Session): void {
+    const key = this.parkKey(session);
+    const entry: ParkedSession = {
+      ...session,
+      results: [...session.results],
+      id: `park-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      parkedAt: Date.now(),
+    };
+    // One parked pass per set (or label): a newer pause replaces the older one.
+    this.parked = [
+      entry,
+      ...this.parked.filter((other) => this.parkKey(other) !== key),
+    ].slice(0, MAX_PARKED_SESSIONS);
+  }
+
+  private parkKey(session: Session): string {
+    return session.setKey ? `set:${session.setKey}` : `label:${session.label}`;
+  }
+
+  /** Resume a set-aside session, parking whatever is active now. */
+  resumeParked(id: string): void {
+    const entry = this.parked.find((item) => item.id === id);
+    if (!entry) return;
+    this.parked = this.parked.filter((item) => item.id !== id);
+    this.parkCurrent();
+    this.session = {
+      kind: entry.kind,
+      label: entry.label,
+      items: entry.items,
+      index: entry.index,
+      results: [...entry.results],
+      startedAt: entry.startedAt,
+      targetMs: entry.targetMs,
+      setKey: entry.setKey,
+      cycle: entry.cycle,
+      course: entry.course,
+      chapter: entry.chapter,
+    };
+    this.summary = null;
+    this.route = 'train';
+    this.save();
+  }
+
+  discardParked(id: string): void {
+    this.parked = this.parked.filter((item) => item.id !== id);
+    this.save();
+  }
+
+  /** The set-aside pass over a book chapter, if any. */
+  parkedForSet(setKey: string): ParkedSession | undefined {
+    return this.parked.find((item) => item.setKey === setKey);
   }
 
   /** Completed passes over one book set, oldest first. */
