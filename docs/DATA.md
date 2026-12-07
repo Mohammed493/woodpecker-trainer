@@ -215,3 +215,19 @@ Measured averages: FEN 52–68 B, moves 19–29 B. With 4.5 theme links per puzz
 
 Packs are built once and never mutated; the user DB references pack ids but snapshots every
 training item, so a pack upgrade cannot corrupt progress.
+
+---
+
+## 6. Local backups
+
+- `wt.v1` in localStorage is the live store.
+- Inside the Tauri shell (desktop and Android) the app also writes the full snapshot to
+  `<app data>/backups/wt-<milliseconds>.json` after launch when the newest snapshot is older
+  than 12 hours, and after a session when the newest is older than an hour.
+- The newest 10 files are kept. The backend accepts only `wt-<digits>.json`, rejects JSON that
+  is not an object and files over 16 MB, and prunes older snapshots on every write.
+- Settings → Backups lists date and size and offers Restore, Delete and Back up now.
+- Snapshots include settings, progress, history, cycles, saved sets, streak days, the active
+  session and paused sessions. They are device-local and independent of Supabase sync.
+- Restore replaces local state and calls `save()`; the next sync merges the restored state with
+  the account snapshot.

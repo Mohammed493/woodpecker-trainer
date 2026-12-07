@@ -3,6 +3,8 @@
   import Icon from './lib/Icon.svelte';
   import { app, type Route } from './lib/stores.svelte';
   import { auth } from './lib/auth.svelte';
+  import { backups } from './lib/backups.svelte';
+  import { updates } from './lib/updates.svelte';
   import Home from './lib/screens/Home.svelte';
   import Train from './lib/screens/Train.svelte';
   import Summary from './lib/screens/Summary.svelte';
@@ -13,6 +15,12 @@
   app.load();
   auth.init();
   void app.loadLibrary();
+
+  // Let the initial cloud merge settle, then back up locally and look for updates.
+  setTimeout(() => {
+    void backups.auto();
+    void updates.auto();
+  }, 6000);
 
   const nav: { route: Route; label: string; icon: 'home' | 'play' | 'book' | 'chart' | 'gear' }[] = [
     { route: 'home', label: 'Home', icon: 'home' },

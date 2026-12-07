@@ -15,6 +15,7 @@ The Woodpecker Method works by re-solving the same set faster each cycle until t
 
 - train the same set in timed cycles with target times and full history
 - pause any session and come back to it — a cycle survives a detour into a Lichess drill
+- keep progress safe with rolling local backups and signed self-updates
 - drill any motif from the Lichess library, weighted by your weaknesses
 - import any PGN book as a course
 - works offline; no account, no tracking
@@ -92,14 +93,15 @@ cp app/.env.example app/.env.local   # then fill in the two values
 Neither the anon key nor any other credential is committed, and the service-role key is
 never used by the app.
 
-Build Windows installers with:
+Build signed Windows installers with updater artifacts:
 
-```bash
-cd app
-npx tauri build
-# target/release/bundle/msi/… .msi
-# target/release/bundle/nsis/… -setup.exe
+```powershell
+powershell -File scripts/build-windows.ps1
+# dist/windows/…-setup.exe, … .msi, latest.json, SHA256SUMS.txt
 ```
+
+The script needs the updater signing key; see [`docs/UPDATES.md`](docs/UPDATES.md) for the key
+location, release steps and the `latest.json` contract.
 
 The app does not ship any puzzle or book data. Import your own copy of the
 Lichess puzzle database and any PGN you have the right to use.
@@ -109,9 +111,10 @@ Lichess puzzle database and any PGN you have the right to use.
 Working today: pack build/import/sample, themed drills with motif and rating filters,
 saved sets, PGN course import, chessground trainer with key-move and full-line modes,
 Woodpecker cycles with targets and history, pause/resume for any session, spaced review,
-stats with a motif breakdown, progress export/import, optional Google sign-in with Supabase
-sync, a Tauri desktop shell, Windows MSI/NSIS installers, and a signed arm64 Android release
-APK. Remaining for v1: the PWA data path.
+stats with a motif breakdown, progress export/import, rolling local backups, optional Google
+sign-in with Supabase sync, a Tauri desktop shell, signed Windows installers that self-update
+from GitHub Releases, and a signed arm64 Android release APK. Remaining for v1: the PWA data
+path.
 
 ## License
 

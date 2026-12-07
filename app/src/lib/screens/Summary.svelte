@@ -2,11 +2,14 @@
   import { onMount } from 'svelte';
   import { app } from '../stores.svelte';
   import { auth } from '../auth.svelte';
+  import { backups } from '../backups.svelte';
   import { formatDuration, formatMs, median, percent, shuffle } from '../format';
   import type { Puzzle } from '../types';
 
   onMount(() => {
     auth.scheduleSync();
+    // Keep at most one extra snapshot per hour while training.
+    void backups.afterSession();
   });
 
   const summary = $derived(app.summary);

@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -73,6 +73,132 @@ fn packs_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn courses_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("courses"))
+}
+
+/// Rolling progress snapshots kept next to packs and courses.
+const BACKUP_LIMIT: usize = 10;
+const BACKUP_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupInfo {
+    name: String,
+    bytes: u64,
+    /// Milliseconds since the Unix epoch.
+    modified_at: u64,
+}
+
+fn backups_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = data_dir(app)?.join("backups");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Backup files are created here, so only accept `wt-<digits>.json` in this directory.
+fn is_backup_name(name: &str) -> bool {
+    if !name.starts_with("wt-") || !name.ends_with(".json") {
+        return false;
+    }
+    let middle = &name[3..name.len() - 5];
+    !middle.is_empty() && middle.chars().all(|c| c.is_ascii_digit())
+}
+
+fn backup_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    if !is_backup_name(name) {
+        return Err("invalid backup name".into());
+    }
+    Ok(backups_dir(app)?.join(name))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn backup_info(path: &Path) -> Option<BackupInfo> {
+    let meta = std::fs::metadata(path).ok()?;
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    if !is_backup_name(&name) {
+        return None;
+    }
+    let modified_at = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Some(BackupInfo {
+        name,
+        bytes: meta.len(),
+        modified_at,
+    })
+}
+
+fn list_backup_infos(dir: &Path) -> Vec<BackupInfo> {
+    let mut items: Vec<BackupInfo> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .filter_map(|entry| backup_info(&entry.path()))
+                .collect()
+        })
+        .unwrap_or_default();
+    items.sort_by(|a, b| {
+        b.modified_at
+            .cmp(&a.modified_at)
+            .then_with(|| b.name.cmp(&a.name))
+    });
+    items
+}
+
+#[tauri::command]
+fn backup_write(app: AppHandle, data: String) -> Result<BackupInfo, String> {
+    if data.len() as u64 > BACKUP_MAX_BYTES {
+        return Err("backup is too large".into());
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(&data).map_err(|e| format!("backup is not valid JSON: {e}"))?;
+    if !value.is_object() {
+        return Err("backup must be a JSON object".into());
+    }
+
+    let dir = backups_dir(&app)?;
+    let mut stamp = now_ms();
+    let mut path = dir.join(format!("wt-{stamp}.json"));
+    while path.exists() {
+        stamp += 1;
+        path = dir.join(format!("wt-{stamp}.json"));
+    }
+    std::fs::write(&path, data.as_bytes()).map_err(|e| e.to_string())?;
+
+    let items = list_backup_infos(&dir);
+    for old in items.iter().skip(BACKUP_LIMIT) {
+        let _ = std::fs::remove_file(dir.join(&old.name));
+    }
+
+    backup_info(&path).ok_or_else(|| "backup was written but could not be read back".to_string())
+}
+
+#[tauri::command]
+fn backup_list(app: AppHandle) -> Result<Vec<BackupInfo>, String> {
+    Ok(list_backup_infos(&backups_dir(&app)?))
+}
+
+#[tauri::command]
+fn backup_read(app: AppHandle, name: String) -> Result<String, String> {
+    let path = backup_path(&app, &name)?;
+    let meta = std::fs::metadata(&path).map_err(|_| "backup not found".to_string())?;
+    if meta.len() > BACKUP_MAX_BYTES {
+        return Err("backup is too large".into());
+    }
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn backup_delete(app: AppHandle, name: String) -> Result<(), String> {
+    std::fs::remove_file(backup_path(&app, &name)?).map_err(|e| e.to_string())
 }
 
 fn meta(conn: &rusqlite::Connection, key: &str) -> Option<String> {
@@ -435,6 +561,8 @@ pub fn run() {
         .manage(OAuthState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             list_packs,
             import_pack,
@@ -451,7 +579,11 @@ pub fn run() {
             data_directory,
             oauth_begin,
             oauth_wait,
-            oauth_cancel
+            oauth_cancel,
+            backup_write,
+            backup_list,
+            backup_read,
+            backup_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running Woodpecker Trainer");
@@ -511,5 +643,32 @@ mod oauth_tests {
         let (listener, _) = listener();
         let cancelled = Arc::new(AtomicBool::new(true));
         assert!(wait_for_oauth(listener, cancelled).is_err());
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::is_backup_name;
+
+    #[test]
+    fn accepts_generated_backup_names() {
+        assert!(is_backup_name("wt-1796678123456.json"));
+        assert!(is_backup_name("wt-1.json"));
+    }
+
+    #[test]
+    fn rejects_paths_and_unrelated_files() {
+        for name in [
+            "",
+            "wt-.json",
+            "wt-123.txt",
+            "backup-123.json",
+            "wt-12a3.json",
+            "../wt-123.json",
+            "wt-123.json.exe",
+            "C:\\wt-123.json",
+        ] {
+            assert!(!is_backup_name(name), "{name:?} should be rejected");
+        }
     }
 }

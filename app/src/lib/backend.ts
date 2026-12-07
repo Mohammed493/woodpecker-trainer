@@ -23,6 +23,13 @@ export interface PackTheme {
   name: string;
 }
 
+export interface BackupInfo {
+  name: string;
+  bytes: number;
+  /** Milliseconds since the Unix epoch. */
+  modifiedAt: number;
+}
+
 interface LichessRow {
   id: number;
   fen: string;
@@ -197,6 +204,24 @@ export async function openCourse(path: string): Promise<Course> {
 
 export async function deleteCourse(path: string): Promise<void> {
   return call<void>('delete_course', { path });
+}
+
+/** Store a progress snapshot in the app data directory; the newest ten are kept. */
+export async function backupWrite(data: string): Promise<BackupInfo> {
+  return call<BackupInfo>('backup_write', { data });
+}
+
+export async function backupList(): Promise<BackupInfo[]> {
+  if (!isTauri) return [];
+  return call<BackupInfo[]>('backup_list');
+}
+
+export async function backupRead(name: string): Promise<string> {
+  return call<string>('backup_read', { name });
+}
+
+export async function backupDelete(name: string): Promise<void> {
+  return call<void>('backup_delete', { name });
 }
 
 /** Pseudo-course made from the built-in CC0 sample, so the app works in a browser. */

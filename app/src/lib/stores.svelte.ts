@@ -94,6 +94,28 @@ function todayKey(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isSession(value: unknown): value is Session {
+  return (
+    isRecord(value) &&
+    typeof value.label === 'string' &&
+    typeof value.index === 'number' &&
+    Array.isArray(value.items) &&
+    Array.isArray(value.results)
+  );
+}
+
+function isParkedSession(value: unknown): value is ParkedSession {
+  return (
+    isSession(value) &&
+    typeof (value as ParkedSession).id === 'string' &&
+    typeof (value as ParkedSession).parkedAt === 'number'
+  );
+}
+
 class AppState {
   route = $state<Route>('home');
   settings = $state<Settings>({ ...DEFAULTS });
@@ -130,23 +152,15 @@ class AppState {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
-      const data = JSON.parse(raw) as Partial<Persisted>;
-      if (data.settings) this.settings = { ...DEFAULTS, ...data.settings };
-      if (data.progress) this.progress = data.progress;
-      if (data.history) this.history = data.history;
-      if (data.cycles) this.cycles = data.cycles;
-      if (data.sets) this.sets = data.sets;
-      if (data.streak?.days) this.streakDays = data.streak.days;
-      if (data.session) this.session = data.session;
-      if (Array.isArray(data.parked)) this.parked = data.parked;
+      this.applyPersisted(JSON.parse(raw) as Partial<Persisted>);
     } catch {
       // Corrupt storage: start clean rather than block the app.
     }
   }
 
-  save(): void {
-    if (typeof localStorage === 'undefined') return;
-    const payload: Persisted = {
+  /** Everything that lives on this device, as a plain object (export and backups). */
+  snapshot(): Persisted {
+    return {
       settings: this.settings,
       progress: this.progress,
       history: this.history,
@@ -156,8 +170,38 @@ class AppState {
       session: this.session,
       parked: this.parked,
     };
+  }
+
+  /** Replace local state from a snapshot. Returns false without touching state on bad JSON. */
+  restoreSnapshot(raw: string): boolean {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      const data = JSON.parse(raw) as Partial<Persisted>;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+      this.applyPersisted(data);
+      this.summary = null;
+      this.save();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private applyPersisted(data: Partial<Persisted>): void {
+    const settings = isRecord(data.settings) ? data.settings : {};
+    this.settings = { ...DEFAULTS, ...settings };
+    this.progress = isRecord(data.progress) ? data.progress : {};
+    this.history = Array.isArray(data.history) ? data.history : [];
+    this.cycles = Array.isArray(data.cycles) ? data.cycles : [];
+    this.sets = Array.isArray(data.sets) ? data.sets : [];
+    this.streakDays = Array.isArray(data.streak?.days) ? data.streak.days : [];
+    this.session = isSession(data.session) ? data.session : null;
+    this.parked = Array.isArray(data.parked) ? data.parked.filter(isParkedSession) : [];
+  }
+
+  save(): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.snapshot()));
     } catch {
       this.notify('Could not save progress (storage full?)');
     }

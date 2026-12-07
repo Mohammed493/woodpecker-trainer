@@ -27,6 +27,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["msi", "nsis", "deb", "appimage", "dmg"],
     "icon": [
       "icons/32x32.png",
@@ -39,5 +40,16 @@
     "longDescription": "Woodpecker Trainer drills chess tactics in timed cycles, with Lichess puzzle packs and PGN course import.",
     "category": "Education",
     "copyright": "GPL-3.0-or-later"
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwRDAxNTBEMDk3RjM3NUIKUldSYk4zOEpEUlhRZ0hBT0ZnMmd0eW5LS0VybUVnczNGRmV4cXF2dDlzNmNsL2plWGN1OFhSYm4K",
+      "endpoints": [
+        "https://github.com/Mohammed493/woodpecker-trainer/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { app } from '../stores.svelte';
   import { auth } from '../auth.svelte';
+  import { backups } from '../backups.svelte';
+  import { updates } from '../updates.svelte';
   import { SAMPLE_PUZZLES } from '../sample';
   import {
     isTauri,
@@ -12,10 +15,16 @@
     importCourseFile,
     deletePack,
     formatBytes,
+    type BackupInfo,
   } from '../backend';
 
   let packInput = $state<HTMLInputElement | null>(null);
   let courseInput = $state<HTMLInputElement | null>(null);
+
+  onMount(() => {
+    if (backups.available) void backups.refresh();
+    void updates.init();
+  });
 
   /** Run an install with shared busy/error handling. */
   async function install<T>(
@@ -106,12 +115,7 @@
     const payload = {
       version: 1,
       exportedAt: new Date().toISOString(),
-      settings: app.settings,
-      progress: app.progress,
-      history: app.history,
-      cycles: app.cycles,
-      sets: app.sets,
-      streakDays: app.streakDays,
+      ...app.snapshot(),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -127,27 +131,26 @@
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text()) as {
-        settings?: typeof app.settings;
-        progress?: typeof app.progress;
-        history?: typeof app.history;
-        cycles?: typeof app.cycles;
-        sets?: typeof app.sets;
-        streakDays?: string[];
-      };
-      if (data.settings) app.settings = { ...app.settings, ...data.settings };
-      if (data.progress) app.progress = data.progress;
-      if (data.history) app.history = data.history;
-      if (data.cycles) app.cycles = data.cycles;
-      if (data.sets) app.sets = data.sets;
-      if (data.streakDays) app.streakDays = data.streakDays;
-      app.save();
+      if (!app.restoreSnapshot(await file.text())) throw new Error('invalid');
       app.notify('Progress imported');
     } catch {
       app.notify('That file is not a progress export');
     } finally {
       input.value = '';
     }
+  }
+
+  async function restoreBackup(backup: BackupInfo): Promise<void> {
+    const when = new Date(backup.modifiedAt).toLocaleString();
+    if (!confirm(`Restore the backup from ${when}? Progress on this device will be replaced.`)) {
+      return;
+    }
+    await backups.restore(backup.name);
+  }
+
+  async function removeBackup(backup: BackupInfo): Promise<void> {
+    if (!confirm(`Delete the backup from ${new Date(backup.modifiedAt).toLocaleString()}?`)) return;
+    await backups.remove(backup.name);
   }
 
   function resetProgress(): void {
@@ -158,6 +161,7 @@
     app.sets = [];
     app.streakDays = [];
     app.session = null;
+    app.parked = [];
     app.summary = null;
     app.save();
     app.notify('Progress cleared');
@@ -382,6 +386,7 @@
         Built-in sample: {SAMPLE_PUZZLES.length} CC0 Lichess puzzles. Progress lives in this
         device's local storage.
       {/if}
+      {#if backups.available} Snapshots are also written to the app data folder automatically.{/if}
     </p>
 
     {#if isTauri}
@@ -451,6 +456,92 @@
       <button class="btn danger" onclick={resetProgress}>Clear all data</button>
     </div>
   </div>
+
+  {#if backups.available}
+    <div class="card stack">
+      <div class="spread">
+        <h2 class="section">Backups</h2>
+        <span class="tag">{backups.items.length} kept</span>
+      </div>
+      <p class="muted small">
+        Snapshots are written to this device automatically (at most every few hours) and the newest
+        ten are kept. They survive clearing the app's WebView profile.
+        {#if backups.lastBackupAt}
+          Last backup {new Date(backups.lastBackupAt).toLocaleString()}.
+        {/if}
+      </p>
+      {#if backups.error}
+        <p class="error small">{backups.error}</p>
+      {/if}
+      <div class="row">
+        <button class="btn" onclick={() => backups.now()} disabled={backups.busy}>
+          {backups.busy ? 'Working…' : 'Back up now'}
+        </button>
+        <button class="btn ghost" onclick={() => backups.refresh()} disabled={backups.loading}>
+          Refresh
+        </button>
+      </div>
+      <div class="library">
+        {#if backups.items.length > 0}
+          <ul>
+            {#each backups.items as backup (backup.name)}
+              <li>
+                <span>{new Date(backup.modifiedAt).toLocaleString()}</span>
+                <span class="muted">{formatBytes(backup.bytes)}</span>
+                <button class="link" onclick={() => restoreBackup(backup)} disabled={backups.busy}>
+                  Restore
+                </button>
+                <button class="link" onclick={() => removeBackup(backup)} disabled={backups.busy}>
+                  Delete
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {:else if backups.loading}
+          <p class="muted small">Loading backups…</p>
+        {:else}
+          <p class="muted small">No backups yet. One will be written automatically.</p>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if updates.available}
+    <div class="card stack">
+      <div class="spread">
+        <h2 class="section">Updates</h2>
+        <span class="tag">
+          {updates.currentVersion ? `v${updates.currentVersion}` : 'desktop'}
+        </span>
+      </div>
+      {#if updates.version}
+        <p class="muted small">Version {updates.version} is available.</p>
+        {#if updates.notes}
+          <p class="muted small">{updates.notes}</p>
+        {/if}
+        <div class="row">
+          <button class="btn primary" onclick={() => updates.install()} disabled={updates.installing}>
+            {updates.installing ? 'Installing…' : 'Install and restart'}
+          </button>
+          <button class="btn ghost" onclick={() => updates.check()} disabled={updates.checking}>
+            Check again
+          </button>
+        </div>
+      {:else}
+        <p class="muted small">
+          The app checks GitHub Releases on launch and installs signed updates. You can check now.
+        </p>
+        <div class="row">
+          <button class="btn" onclick={() => updates.check()} disabled={updates.checking}>
+            {updates.checking ? 'Checking…' : 'Check for updates'}
+          </button>
+        </div>
+      {/if}
+      {#if updates.error}
+        <p class="error small">{updates.error}</p>
+      {/if}
+    </div>
+  {/if}
 
   <div class="card stack">
     <h2 class="section">About</h2>
