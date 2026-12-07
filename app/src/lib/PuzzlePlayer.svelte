@@ -561,6 +561,7 @@
     }
 
     .moves {
+      min-height: 48px;
       max-height: 150px;
     }
   }

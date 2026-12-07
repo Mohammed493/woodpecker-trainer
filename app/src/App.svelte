@@ -162,7 +162,7 @@
     letter-spacing: 0.12em;
   }
 
-  nav {
+  .sidebar nav {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -297,11 +297,12 @@
     }
 
     .main {
-      padding: 16px 14px 96px;
+      padding: calc(16px + env(safe-area-inset-top)) 14px 96px;
     }
 
     .tabbar {
       display: flex;
+      flex-direction: row;
       position: fixed;
       inset: auto 0 0 0;
       background: color-mix(in srgb, var(--bg-2) 92%, transparent);

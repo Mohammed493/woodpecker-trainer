@@ -1,0 +1,55 @@
+# Android build and signing
+
+The Android app uses the same Svelte UI and Rust core as the desktop build. Only
+`aarch64` (64-bit ARM) is built for v1; that covers essentially every phone from the last
+several years and keeps the APK around 23 MB in debug and smaller in release.
+
+## Toolchain
+
+- Temurin JDK 21
+- Android SDK: platform 37, build-tools 37, platform-tools
+- NDK 27.2
+- Rust targets: `aarch64-linux-android` (`rustup target add aarch64-linux-android`)
+- A generated project: `cd app && npx tauri android init` (once; `gen/` is gitignored)
+
+`scripts/build-android.ps1` finds the JDK, SDK and NDK itself, sets the environment and
+strips Rust debug symbols so test APKs stay small.
+
+## Build
+
+```powershell
+# Debug, arm64
+powershell -File scripts/build-android.ps1
+
+# Release, zipaligned and signed, written to dist/android/
+powershell -File scripts/build-android.ps1 -Release
+```
+
+`tauri android build` builds release by default; `--debug` selects the debug APK.
+
+## Signing
+
+The release APK is signed with the key at:
+
+```
+%USERPROFILE%\.woodpecker\woodpecker-release.keystore
+```
+
+Its password is in `%USERPROFILE%\.woodpecker\release-secret.txt`, or set
+`$env:WOODPECKER_KEYSTORE_PASS`. Alias: `woodpecker`.
+
+> **Back up both files.** Android refuses to install an update signed with a different key,
+> and a lost keystore means every installed copy must be uninstalled before installing a
+> new build. Keep a copy of the keystore and password in a password manager.
+
+Both files live outside the repository and are never committed. Share the signed APK, not
+the keystore, if you hand builds to other people.
+
+## Install
+
+```powershell
+adb install -r dist/android/woodpecker-trainer-0.1.0-aarch64-release.apk
+```
+
+Or copy the APK to the phone and open it (allow "install unknown apps" for the file
+manager).

@@ -185,7 +185,9 @@
   <div class="card stack">
     <div class="spread">
       <h2 class="section">Account</h2>
-      <span class="tag">{auth.signedIn ? 'Google' : 'Optional'}</span>
+      <span class="tag">
+        {auth.signedIn ? 'Google' : auth.desktopOnly ? 'Optional' : 'Desktop only'}
+      </span>
     </div>
 
     {#if !auth.configured}
@@ -233,24 +235,23 @@
         Sign in with Google to keep progress in sync across devices. Training works fully offline
         without an account.
       </p>
-      {#if auth.waiting}
-        <p class="muted small">Waiting for Google in your browser…</p>
-        <div class="row">
-          <button class="btn ghost" onclick={() => auth.cancelSignIn()}>Cancel</button>
-        </div>
+      {#if auth.desktopOnly}
+        {#if auth.waiting}
+          <p class="muted small">Waiting for Google in your browser…</p>
+          <div class="row">
+            <button class="btn ghost" onclick={() => auth.cancelSignIn()}>Cancel</button>
+          </div>
+        {:else}
+          <div class="row">
+            <button class="btn primary" onclick={() => auth.signInWithGoogle()} disabled={auth.busy}>
+              Continue with Google
+            </button>
+          </div>
+        {/if}
       {:else}
-        <div class="row">
-          <button
-            class="btn primary"
-            onclick={() => auth.signInWithGoogle()}
-            disabled={auth.busy || !auth.desktopOnly}
-          >
-            Continue with Google
-          </button>
-          {#if !auth.desktopOnly}
-            <span class="muted small">Sign-in is available in the desktop app.</span>
-          {/if}
-        </div>
+        <p class="muted small">
+          Sign-in and sync are available in the desktop app. Training on this device stays local.
+        </p>
       {/if}
       {#if auth.error}
         <p class="error small">{auth.error}</p>

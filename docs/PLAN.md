@@ -361,6 +361,14 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 
 ## 13. Implementation log
 
+**2026-12-07**
+
+- Android release build: arm64 APK signed with a repo-external keystore (RSA-4096, alias `woodpecker`) via `zipalign` + `apksigner` in `scripts/build-android.ps1 -Release`. Result: 8.02 MB, APK Signature Scheme v2 + v3 valid, `minSdk 24`, `targetSdk 37`, versionCode 1000. Keystore and password live in `%USERPROFILE%\.woodpecker` and are documented in `docs/ANDROID.md`; losing them means every installed copy must be reinstalled.
+- Phone layout audit at 412×915 (Chromium device emulation, since no phone or emulator is attached): the bottom tab bar was rendering as a vertical stack because the sidebar's `nav { flex-direction: column }` also matched `<nav class="tabbar">`. Scoped the rule to `.sidebar nav` and set the tab bar to a row.
+- Android-only polish: the Account card no longer shows a dead "Continue with Google" button (it explains that sign-in is desktop-only); mobile main padding includes `env(safe-area-inset-top)` for edge-to-edge WebViews; the move list no longer reserves 84 px when empty on phones.
+- Verified: `svelte-check` 0 errors, frontend built into the APK, board geometry 384×384 with no horizontal overflow at 412 dp, signed APK installs are pending a real device.
+- Next: install the signed APK on the phone, check touch input and the status-bar inset on hardware, then pick up the PWA data path.
+
 **2026-12-06**
 
 - Optional **Google-only sign-in** with Supabase. The desktop app opens the system browser, catches the OAuth redirect on an OS-assigned loopback port (`http://127.0.0.1:<port>/callback`), and exchanges the PKCE code in-app; the session is persisted and refreshed by supabase-js. New Rust commands `oauth_begin`, `oauth_wait`, `oauth_cancel` (3 tests) plus `tauri-plugin-opener`.

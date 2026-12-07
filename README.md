@@ -57,8 +57,11 @@ platform-tools) and NDK 27.2, add the Rust Android targets, then run:
 
 ```bash
 npx tauri android init             # once, generates app/src-tauri/gen/android
-powershell -File ../scripts/build-android.ps1   # debug APK for arm64-v8a
+powershell -File ../scripts/build-android.ps1            # debug APK for arm64
+powershell -File ../scripts/build-android.ps1 -Release   # signed release APK
 ```
+
+Release signing uses a keystore outside the repository; see [`docs/ANDROID.md`](docs/ANDROID.md).
 
 On Android the system file picker returns a `content://` URI, so Settings reads the
 selected pack or PGN in the web layer and sends the bytes to Rust. The desktop build
@@ -105,8 +108,9 @@ Lichess puzzle database and any PGN you have the right to use.
 Working today: pack build/import/sample, themed drills with motif and rating filters,
 saved sets, PGN course import, chessground trainer with key-move and full-line modes,
 Woodpecker cycles with targets and history, spaced review, stats with a motif breakdown,
-progress export/import, a Tauri desktop shell, a Windows MSI/NSIS installer, and an
-Android APK for arm64 phones. Remaining for v1: the PWA data path and a signed release APK.
+progress export/import, optional Google sign-in with Supabase sync, a Tauri desktop shell,
+Windows MSI/NSIS installers, and a signed arm64 Android release APK. Remaining for v1: the
+PWA data path.
 
 ## License
 

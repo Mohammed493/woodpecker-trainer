@@ -1,7 +1,12 @@
 # Build a Tauri Android APK with the local SDK and NDK.
 #
 #   powershell -File scripts/build-android.ps1              # debug APK, arm64
-#   powershell -File scripts/build-android.ps1 -Release     # unsigned release APK
+#   powershell -File scripts/build-android.ps1 -Release     # signed release APK
+#
+# Signing uses the keystore at %USERPROFILE%\.woodpecker\woodpecker-release.keystore
+# with its password in release-secret.txt (or $env:WOODPECKER_KEYSTORE_PASS).
+# Both live outside the repository. Back them up: Android will not install an
+# update signed by a different key.
 #
 # Prerequisites: Temurin JDK 21, Android SDK (platform 37, build-tools 37,
 # platform-tools), NDK 27.x, Rust Android targets, and a generated
@@ -43,26 +48,70 @@ if (-not (Test-Path (Join-Path $app 'src-tauri/gen/android'))) {
   throw 'Android project missing. Run "npx tauri android init" in app/ first.'
 }
 
+$buildTools = Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Directory -ErrorAction SilentlyContinue |
+  Sort-Object { [version]$_.Name } -Descending |
+  Select-Object -First 1
+if (-not $buildTools) { throw 'Android build-tools not found.' }
+
 $env:Path = "$env:JAVA_HOME\bin;$env:USERPROFILE\.cargo\bin;$env:ProgramFiles\nodejs;$env:ANDROID_HOME\platform-tools;$env:Path"
 # Keep test APKs small: strip debug info from the Rust library (133 MB -> 15 MB).
 $env:CARGO_PROFILE_DEV_STRIP = 'symbols'
 
 Push-Location $app
 try {
-  $mode = if ($Release) { '--release' } else { '--debug' }
-  npx tauri android build --apk $mode --target $Target
+  # `tauri android build` builds release by default; --debug opts into a debug APK.
+  if ($Release) {
+    npx tauri android build --apk --target $Target
+  } else {
+    npx tauri android build --apk --debug --target $Target
+  }
   if ($LASTEXITCODE -ne 0) { throw "tauri android build failed with exit code $LASTEXITCODE" }
 } finally {
   Pop-Location
 }
 
-$apk = Get-ChildItem (Join-Path $app 'src-tauri/gen/android/app/build/outputs/apk') -Recurse -Filter *.apk |
+$apkDir = Join-Path $app 'src-tauri/gen/android/app/build/outputs/apk'
+$apk = Get-ChildItem $apkDir -Recurse -Filter *.apk |
   Sort-Object LastWriteTime -Descending |
   Select-Object -First 1
 if (-not $apk) { throw 'Build finished but no APK was produced.' }
 
-$mb = [math]::Round($apk.Length / 1MB, 1)
-Write-Host "APK: $($apk.FullName) ($mb MB)"
-if ($Release) {
-  Write-Host 'Release APKs are unsigned; run zipalign + apksigner before installing.'
+if (-not $Release) {
+  $mb = [math]::Round($apk.Length / 1MB, 1)
+  Write-Host "APK: $($apk.FullName) ($mb MB)"
+  return
 }
+
+# --- Release: align and sign ---------------------------------------------------
+$keystore = Join-Path $env:USERPROFILE '.woodpecker\woodpecker-release.keystore'
+$secretFile = Join-Path $env:USERPROFILE '.woodpecker\release-secret.txt'
+$password = $env:WOODPECKER_KEYSTORE_PASS
+if (-not $password -and (Test-Path $secretFile)) {
+  $password = (Get-Content $secretFile -Raw).Trim()
+}
+if (-not (Test-Path $keystore) -or -not $password) {
+  Write-Warning 'No release keystore found; the APK is unsigned. See the header of this script.'
+  Write-Host "Unsigned APK: $($apk.FullName)"
+  return
+}
+
+$version = (Get-Content (Join-Path $app 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json).version
+$outDir = Join-Path $root 'dist/android'
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$aligned = Join-Path $outDir 'aligned-tmp.apk'
+$final = Join-Path $outDir "woodpecker-trainer-$version-$Target-release.apk"
+
+& (Join-Path $buildTools.FullName 'zipalign.exe') -f -p 4 $apk.FullName $aligned
+if ($LASTEXITCODE -ne 0) { throw 'zipalign failed.' }
+& (Join-Path $buildTools.FullName 'apksigner.bat') sign `
+  --ks $keystore --ks-key-alias woodpecker `
+  --ks-pass "pass:$password" --key-pass "pass:$password" `
+  --out $final $aligned
+if ($LASTEXITCODE -ne 0) { throw 'apksigner failed.' }
+Remove-Item $aligned -Force -ErrorAction SilentlyContinue
+
+& (Join-Path $buildTools.FullName 'apksigner.bat') verify --print-certs $final
+if ($LASTEXITCODE -ne 0) { throw 'Signed APK failed verification.' }
+
+$mb = [math]::Round((Get-Item $final).Length / 1MB, 1)
+Write-Host "Signed APK: $final ($mb MB)"
