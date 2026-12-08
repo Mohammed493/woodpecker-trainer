@@ -370,6 +370,7 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 - Rebuilt and signed the arm64 release APK with the new parking and backup code: 8.05 MB, APK Signature Scheme v3 valid (RSA-4096, alias `woodpecker`), SHA256 `6A262B6848D3C51F821AA0C972B024CF3BB24FE477B53B25CD353F2D83A0C86E`. Backups work on Android too because the backup commands are plain Rust and stay registered on mobile.
 - Verified the installed Windows build through UI Automation: Settings shows **Backups** (2 kept, dates, sizes, Restore/Delete) and **Updates** (`v0.1.0`, Check for updates). Clicking the check with no published release now reports "No update feed yet. Publish a GitHub release to enable updates." The updater returns `Could not fetch a valid release JSON` for the 404, which the first error mapping mistook for a network failure because it matched the word "fetch". A launch-time silent check still shows nothing, as intended.
 - `scripts/build-android.ps1` now runs `gradlew --stop` before returning. The Gradle daemon inherits the caller's stdout and otherwise keeps a piped shell open after the build is finished.
+- Rebuilt both release artifacts from `e39d189`: signed NSIS/MSI with updater signatures and `latest.json` in `dist/windows/` (setup SHA256 `FA585DDB…22A3C`), and the signed arm64 APK at `dist/android/woodpecker-trainer-0.1.0-aarch64-release.apk` (8.05 MB, v3 signature, SHA256 `FA649E00…98A1`), replacing the pre-drill APK hashed above.
 
 **2026-12-07**
 
