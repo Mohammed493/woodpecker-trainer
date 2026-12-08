@@ -91,6 +91,12 @@ Do not run `npx tauri build` directly for a release build: `createUpdaterArtifac
 
 - **"No update feed found"** — the repository is private, there is no published release, or the
   asset is missing. The apps cannot authenticate.
+- **Windows: "Could not fetch a valid release JSON"** — `latest.json` was saved with a UTF-8 BOM
+  (serde_json rejects it). `scripts/build-windows.ps1` writes it BOM-free; do not hand-edit it
+  with `Set-Content -Encoding utf8` on Windows PowerShell.
+- **`latest.json` describes the previous version** — the bundle folder keeps older installers.
+  The script now only picks files matching the current version; check the `url` and the file name
+  inside the signature comment before publishing.
 - **"The latest release has no APK to install"** — attach the `.apk` to the release.
 - **Windows: "The update signature could not be verified"** — the `.sig` belongs to a different
   key, or the installer was replaced after signing.

@@ -41,9 +41,11 @@ $bundle = Join-Path $root 'target\release\bundle'
 $out = Join-Path $root 'dist\windows'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
+# The bundle folder keeps older builds, so select this version's installers only:
+# picking the first `.exe` could describe the previous release in latest.json.
 $installers = Get-ChildItem $bundle -Recurse -File -ErrorAction SilentlyContinue |
-  Where-Object { $_.Extension -in '.exe', '.msi' }
-if (-not $installers) { throw 'Build finished but no installers were produced.' }
+  Where-Object { $_.Extension -in '.exe', '.msi' -and $_.Name -like "*_${version}_*" }
+if (-not $installers) { throw "Build finished but no $version installers were produced." }
 
 $copied = @()
 foreach ($file in $installers) {
@@ -77,7 +79,10 @@ if ($nsis) {
       }
     }
     $manifestPath = Join-Path $out 'latest.json'
-    $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path $manifestPath -Encoding utf8
+    # Write UTF-8 without a BOM: serde_json rejects the BOM and the updater
+    # would report "Could not fetch a valid release JSON".
+    $json = $manifest | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($manifestPath, $json, (New-Object System.Text.UTF8Encoding($false)))
     $copied += Get-Item $manifestPath
   }
 }
