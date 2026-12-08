@@ -79,6 +79,8 @@ if (-not $apk) { throw 'Build finished but no APK was produced.' }
 if (-not $Release) {
   $mb = [math]::Round($apk.Length / 1MB, 1)
   Write-Host "APK: $($apk.FullName) ($mb MB)"
+  $gradlew = Join-Path $app 'src-tauri/gen/android/gradlew.bat'
+  if (Test-Path $gradlew) { & $gradlew --stop 2>&1 | Out-Null }
   return
 }
 
@@ -115,3 +117,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Signed APK failed verification.' }
 
 $mb = [math]::Round((Get-Item $final).Length / 1MB, 1)
 Write-Host "Signed APK: $final ($mb MB)"
+
+# The Gradle daemon inherits the caller's stdout and can keep a piped shell open
+# long after the build is done. Stop it so scripts return promptly.
+$gradlew = Join-Path $app 'src-tauri/gen/android/gradlew.bat'
+if (Test-Path $gradlew) {
+  & $gradlew --stop 2>&1 | Out-Null
+}

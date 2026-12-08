@@ -361,6 +361,12 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 
 ## 13. Implementation log
 
+**2026-12-08**
+
+- Scoped `tauri-plugin-updater` and `tauri-plugin-process` to desktop: both are target-specific dependencies and their permissions moved to `capabilities/desktop.json` (`platforms: windows, macOS, linux`), with plugin registration under `#[cfg(desktop)]`. Android therefore compiles without the updater and never exposes its IPC.
+- Rebuilt and signed the arm64 release APK with the new parking and backup code: 8.05 MB, APK Signature Scheme v3 valid (RSA-4096, alias `woodpecker`), SHA256 `6A262B6848D3C51F821AA0C972B024CF3BB24FE477B53B25CD353F2D83A0C86E`. Backups work on Android too because the backup commands are plain Rust and stay registered on mobile.
+- `scripts/build-android.ps1` now runs `gradlew --stop` before returning. The Gradle daemon inherits the caller's stdout and otherwise keeps a piped shell open after the build is finished.
+
 **2026-12-07**
 
 - Desktop auto-update: `tauri-plugin-updater` + `tauri-plugin-process`, updater signing key generated outside the repo (`%USERPROFILE%\.woodpecker\updater.key`, password in `updater-secret.txt`), public key in `tauri.conf.json`, endpoint `https://github.com/Mohammed493/woodpecker-trainer/releases/latest/download/latest.json`, NSIS passive install. Settings → Updates shows the installed version, checks on demand, and installs + relaunches; a silent check runs on launch. Android builds are excluded (APK updates stay manual). `scripts/build-windows.ps1` loads the key, builds NSIS + MSI with `createUpdaterArtifacts`, copies them to `dist/windows/`, writes `latest.json` and `SHA256SUMS.txt`. Release steps are in `docs/UPDATES.md`.
@@ -372,7 +378,7 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 - Phone layout audit at 412×915 (Chromium device emulation, since no phone or emulator is attached): the bottom tab bar was rendering as a vertical stack because the sidebar's `nav { flex-direction: column }` also matched `<nav class="tabbar">`. Scoped the rule to `.sidebar nav` and set the tab bar to a row.
 - Android-only polish: the Account card no longer shows a dead "Continue with Google" button (it explains that sign-in is desktop-only); mobile main padding includes `env(safe-area-inset-top)` for edge-to-edge WebViews; the move list no longer reserves 84 px when empty on phones.
 - Verified: `svelte-check` 0 errors, frontend built into the APK, board geometry 384×384 with no horizontal overflow at 412 dp, signed APK installs are pending a real device.
-- Next: bump to 0.2.0, publish the GitHub release with the signed installer + `latest.json` to activate updates, install the signed APK on the phone when hardware is available, then pick up the PWA data path.
+- Next: bump to 0.2.0, publish the GitHub release with the signed installer + `latest.json` to activate updates, install the rebuilt signed APK on the phone when hardware is available (touch input, status-bar inset, and that a backup appears under Settings → Backups), then pick up the PWA data path.
 
 **2026-12-06**
 
