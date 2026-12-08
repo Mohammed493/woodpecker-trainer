@@ -83,10 +83,11 @@ class UpdateState {
 
 function friendly(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  if (/404|not found|request failed/i.test(message)) {
+  // The updater reports a missing/unparseable feed as "Could not fetch a valid release JSON".
+  if (/valid release json|release json|404/i.test(message)) {
     return 'No update feed yet. Publish a GitHub release to enable updates.';
   }
-  if (/network|fetch|connect|dns|offline/i.test(message)) {
+  if (/error sending request|connect|dns|offline|timed out|network/i.test(message)) {
     return 'Cannot reach the update server. Check your connection.';
   }
   if (/signature|verify|minisign/i.test(message)) {
