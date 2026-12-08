@@ -1,6 +1,6 @@
 [package]
 name = "woodpecker"
-version = "0.1.0"
+version = "0.2.0"
 description = "Woodpecker Trainer desktop shell"
 edition = "2021"
 license = "GPL-3.0-or-later"
@@ -29,3 +29,8 @@ base64 = "0.22"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+
+# Android self-update: download the APK, then hand it to the system installer.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-upload = "2"
+tauri-plugin-android-installer = "0.1"

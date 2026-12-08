@@ -48,8 +48,18 @@ the keystore, if you hand builds to other people.
 ## Install
 
 ```powershell
-adb install -r dist/android/woodpecker-trainer-0.1.0-aarch64-release.apk
+adb install -r dist/android/woodpecker-trainer-<version>-aarch64-release.apk
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for the file
 manager).
+
+## In-app updates
+
+The first install is manual. After that, **Settings → Updates → Check for updates** reads the
+newest GitHub release (the repository must be public), downloads the release APK and opens the
+system installer. The user confirms once; Android replaces the app because it is signed with the
+same key. See `docs/UPDATES.md`.
+
+Android never installs silently, so the system dialog always appears. The app asks for the
+one-time **Install unknown apps** permission the first time it launches the installer.

@@ -568,6 +568,13 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
+    // Android checks GitHub Releases itself, downloads the APK, and opens the
+    // system installer (the OS always asks the user to confirm).
+    #[cfg(mobile)]
+    let builder = builder
+        .plugin(tauri_plugin_upload::init())
+        .plugin(tauri_plugin_android_installer::init());
+
     builder
         .invoke_handler(tauri::generate_handler![
             list_packs,

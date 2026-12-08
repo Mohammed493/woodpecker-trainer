@@ -511,7 +511,11 @@
       <div class="spread">
         <h2 class="section">Updates</h2>
         <span class="tag">
-          {updates.currentVersion ? `v${updates.currentVersion}` : 'desktop'}
+          {updates.currentVersion
+            ? `v${updates.currentVersion}`
+            : updates.android
+              ? 'android'
+              : 'desktop'}
         </span>
       </div>
       {#if updates.version}
@@ -521,15 +525,33 @@
         {/if}
         <div class="row">
           <button class="btn primary" onclick={() => updates.install()} disabled={updates.installing}>
-            {updates.installing ? 'Installing…' : 'Install and restart'}
+            {updates.installing
+              ? updates.progress !== null && updates.progress < 1
+                ? `Downloading… ${Math.round(updates.progress * 100)}%`
+                : 'Installing…'
+              : updates.android
+                ? 'Download and install'
+                : 'Install and restart'}
           </button>
           <button class="btn ghost" onclick={() => updates.check()} disabled={updates.checking}>
             Check again
           </button>
         </div>
+        {#if updates.installPrompt}
+          <p class="muted small">
+            The system installer is open. Confirm the update; the app closes and reopens when
+            it finishes.
+          </p>
+        {/if}
       {:else}
         <p class="muted small">
-          The app checks GitHub Releases on launch and installs signed updates. You can check now.
+          {#if updates.android}
+            The app checks GitHub Releases on launch, downloads the new APK and opens the system
+            installer. Updates are signed with the same key, so Android accepts them.
+          {:else}
+            The app checks GitHub Releases on launch and installs signed updates. You can check
+            now.
+          {/if}
         </p>
         <div class="row">
           <button class="btn" onclick={() => updates.check()} disabled={updates.checking}>
@@ -546,7 +568,7 @@
   <div class="card stack">
     <h2 class="section">About</h2>
     <p class="muted">
-      Woodpecker Trainer v0.1 · GPL-3.0-or-later. Puzzle sample from the
+      Woodpecker Trainer · GPL-3.0-or-later. Puzzle sample from the
       <a href="https://lichess.org" target="_blank" rel="noreferrer">Lichess</a> open puzzle database
       (CC0). The Woodpecker Method book is copyright Quality Chess; PGN courses are imported locally
       and never redistributed.

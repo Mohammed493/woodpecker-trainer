@@ -61,7 +61,9 @@ if ($nsis) {
   if (-not (Test-Path $sigPath)) {
     Write-Warning 'NSIS installer has no .sig file; latest.json was not written.'
   } else {
-    $asset = [uri]::EscapeDataString($nsis.Name)
+    # GitHub stores spaces in asset names as dots, so the manifest must use the
+    # normalized name or the download URL 404s.
+    $asset = [uri]::EscapeDataString(($nsis.Name -replace ' ', '.'))
     $url = "https://github.com/Mohammed493/woodpecker-trainer/releases/download/v$version/$asset"
     $manifest = [ordered]@{
       version   = $version

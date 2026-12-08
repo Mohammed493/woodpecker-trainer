@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "Android self-update: download the new APK and hand it to the system installer",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "permissions": ["upload:default", "android-installer:default"]
+}
