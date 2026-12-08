@@ -40,6 +40,15 @@ export function percent(ratio: number): string {
   return `${Math.round(ratio * 100)}%`;
 }
 
+/** `discoveredAttack` -> `Discovered attack`, for motif chips and labels. */
+export function prettyTheme(name: string): string {
+  const spaced = name
+    .replace(/^xRay/, 'x-ray')
+    .replace(/^mateIn(\d+)$/, 'mate in $1')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 export function median(values: readonly number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);

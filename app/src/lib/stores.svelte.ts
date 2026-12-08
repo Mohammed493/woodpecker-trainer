@@ -1,5 +1,14 @@
 import type { Attempt, CycleRecord, Outcome, ParkedSession, Puzzle, Session } from './types';
-import { listCourses, listPacks, samplePack, type CourseSummary, type PackSummary } from './backend';
+import {
+  listCourses,
+  listPacks,
+  puzzlesById,
+  samplePack,
+  type CourseSummary,
+  type PackSummary,
+} from './backend';
+import { prettyTheme, shuffle } from './format';
+import { SAMPLE_PUZZLES } from './sample';
 
 export type Route = 'home' | 'train' | 'summary' | 'courses' | 'stats' | 'settings';
 
@@ -30,7 +39,51 @@ export interface PuzzleProgress {
   lastSeen: number;
   dueAt: number | null;
   streak: number;
+  /**
+   * Lichess motif tags for this position, cached at the first attempt so the
+   * weakness drill works offline and after a sync from another device.
+   */
+  themes?: string[];
 }
+
+/** Attempts and outcomes for one motif, aggregated over cached position tags. */
+export interface MotifStat {
+  theme: string;
+  attempts: number;
+  solved: number;
+  failed: number;
+  positions: number;
+  lastSeen: number;
+}
+
+/**
+ * Tags that describe length, phase or quality rather than a tactical idea.
+ * They are excluded from weakness ranking (specific mate and endgame tags stay).
+ */
+const META_THEMES = new Set([
+  'short',
+  'long',
+  'veryLong',
+  'oneMove',
+  'opening',
+  'middlegame',
+  'endgame',
+  'crushing',
+  'advantage',
+  'equality',
+  'defensiveMove',
+  'master',
+  'masterVsMaster',
+  'superGM',
+  'player',
+  'mate',
+]);
+
+/** A motif needs this many attempts over at least this many positions to rank. */
+const WEAK_MIN_ATTEMPTS = 3;
+const WEAK_MIN_POSITIONS = 2;
+/** Pseudo-count pulling small samples toward the player's overall miss rate. */
+const WEAK_PRIOR_WEIGHT = 4;
 
 export interface HistoryEntry {
   at: number;
@@ -244,6 +297,192 @@ class AppState {
     return attempts === 0 ? 0 : Math.round((this.solvedTotal / attempts) * 100);
   }
 
+  /** Share of attempts that were not solved, used as the weakness baseline. */
+  private get missRate(): number {
+    const attempts = this.attemptTotal;
+    if (attempts === 0) return 0.25;
+    return Math.min(0.95, Math.max(0.05, (attempts - this.solvedTotal) / attempts));
+  }
+
+  /**
+   * Accuracy per motif, aggregated from the tags cached on each position.
+   * Meta tags (length, phase, quality) are skipped; specific mate and endgame
+   * motifs stay. Positions without cached tags are ignored until backfilled.
+   */
+  get motifStats(): MotifStat[] {
+    const out = new Map<string, MotifStat>();
+    for (const progress of Object.values(this.progress)) {
+      if (!progress.themes?.length) continue;
+      for (const theme of progress.themes) {
+        if (META_THEMES.has(theme)) continue;
+        const row = out.get(theme) ?? {
+          theme,
+          attempts: 0,
+          solved: 0,
+          failed: 0,
+          positions: 0,
+          lastSeen: 0,
+        };
+        row.attempts += progress.attempts;
+        row.solved += progress.solved;
+        row.failed += progress.failed;
+        row.positions += 1;
+        row.lastSeen = Math.max(row.lastSeen, progress.lastSeen);
+        out.set(theme, row);
+      }
+    }
+    return [...out.values()].sort(
+      (a, b) => b.attempts - a.attempts || a.theme.localeCompare(b.theme),
+    );
+  }
+
+  /**
+   * The motifs this player misses most. Small samples are pulled toward the
+   * overall miss rate, so one lucky miss does not top the list. Ranked worst
+   * first; empty until a motif has been seen a few times.
+   */
+  weakMotifs(limit = 4): MotifStat[] {
+    const prior = this.missRate;
+    return this.motifStats
+      .filter(
+        (row) => row.attempts >= WEAK_MIN_ATTEMPTS && row.positions >= WEAK_MIN_POSITIONS,
+      )
+      .map((row) => ({
+        row,
+        score: (row.failed + prior * WEAK_PRIOR_WEIGHT) / (row.attempts + WEAK_PRIOR_WEIGHT),
+      }))
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.row.attempts - a.row.attempts ||
+          a.row.theme.localeCompare(b.row.theme),
+      )
+      .slice(0, limit)
+      .map((scored) => scored.row);
+  }
+
+  private backfillTask: Promise<void> | null = null;
+
+  /**
+   * Cache motif tags for positions recorded before themes were stored (or synced
+   * from an older build). Runs once per call and only fetches the gaps.
+   */
+  backfillThemes(): Promise<void> {
+    if (!this.backfillTask) {
+      this.backfillTask = this.runBackfill().finally(() => {
+        this.backfillTask = null;
+      });
+    }
+    return this.backfillTask;
+  }
+
+  private async runBackfill(): Promise<void> {
+    const pack = this.packs[0];
+    if (!pack) return;
+    const missing = Object.entries(this.progress)
+      .filter(
+        ([id, entry]) => id.startsWith('lichess:') && !entry.themes?.length,
+      )
+      .map(([id]) => Number(id.slice('lichess:'.length)))
+      .filter((id) => Number.isFinite(id));
+    if (missing.length === 0) return;
+
+    let changed = false;
+    for (let offset = 0; offset < missing.length; offset += 500) {
+      const chunk = missing.slice(offset, offset + 500);
+      try {
+        const puzzles = await puzzlesById(pack.path, chunk);
+        for (const puzzle of puzzles) {
+          const entry = this.progress[puzzle.id];
+          if (entry && !entry.themes?.length && puzzle.themes.length > 0) {
+            entry.themes = [...puzzle.themes];
+            changed = true;
+          }
+        }
+      } catch {
+        // Pack moved or replaced: leave the remaining entries untagged.
+        return;
+      }
+    }
+    if (changed) this.save();
+  }
+
+  /**
+   * Start a mixed drill drawn from the player's weakest motifs: a few positions
+   * per motif, topped up with a general sample when a motif is thin. Falls back
+   * to the built-in sample in the browser. Returns the motifs used, or null when
+   * there is not enough history.
+   */
+  async startWeaknessDrill(
+    options: { count?: number; minRating?: number; maxRating?: number } = {},
+  ): Promise<string[] | null> {
+    await this.backfillThemes();
+    const weak = this.weakMotifs(3);
+    if (weak.length === 0) return null;
+
+    const count = Math.max(1, options.count ?? 10);
+    const minRating = options.minRating ?? 1000;
+    const maxRating = options.maxRating ?? 1800;
+    const themes = weak.map((row) => row.theme);
+    const label = `Weakness drill: ${themes.map(prettyTheme).join(', ')}`;
+    const pack = this.packs[0];
+
+    if (!pack) {
+      const wanted = new Set(themes);
+      const pool = SAMPLE_PUZZLES.filter((puzzle) =>
+        puzzle.themes.some((theme) => wanted.has(theme)),
+      );
+      if (pool.length === 0) return null;
+      this.startSession(shuffle(pool).slice(0, count), 'pack', label);
+      return themes;
+    }
+
+    const perTheme = Math.max(1, Math.ceil(count / weak.length));
+
+    const batches = await Promise.all(
+      weak.map((row) =>
+        this.sampleFiltered({
+          packPath: pack.path,
+          themes: [row.theme],
+          minRating,
+          maxRating,
+          count: perTheme,
+        }),
+      ),
+    );
+
+    const seen = new Set<string>();
+    const items: Puzzle[] = [];
+    for (const batch of batches) {
+      for (const puzzle of batch) {
+        if (!seen.has(puzzle.id)) {
+          seen.add(puzzle.id);
+          items.push(puzzle);
+        }
+      }
+    }
+
+    if (items.length < count) {
+      const extra = await this.sampleFiltered({
+        packPath: pack.path,
+        themes: [],
+        minRating,
+        maxRating,
+        count: count - items.length,
+      });
+      for (const puzzle of extra) {
+        if (!seen.has(puzzle.id)) {
+          seen.add(puzzle.id);
+          items.push(puzzle);
+        }
+      }
+    }
+    if (items.length === 0) return null;
+
+    this.startSession(shuffle(items).slice(0, count), 'pack', label);
+    return themes;
+  }
+
   startSession(
     items: Puzzle[],
     kind: Session['kind'],
@@ -376,11 +615,12 @@ class AppState {
     const session = this.session;
     if (!session) return;
     session.results.push(attempt);
-    this.applyProgress(attempt);
+    const puzzle = session.items.find((item) => item.id === attempt.puzzleId);
+    this.applyProgress(attempt, puzzle?.themes);
     this.save();
   }
 
-  applyProgress(attempt: Attempt): void {
+  applyProgress(attempt: Attempt, themes?: string[]): void {
     const entry = this.progress[attempt.puzzleId] ?? {
       attempts: 0,
       solved: 0,
@@ -391,6 +631,8 @@ class AppState {
       dueAt: null,
       streak: 0,
     };
+    // Motif tags never change for a position, so cache them once.
+    if (!entry.themes?.length && themes?.length) entry.themes = [...themes];
     entry.attempts += 1;
     entry.lastSeen = attempt.at;
     if (attempt.outcome === 'solved') {

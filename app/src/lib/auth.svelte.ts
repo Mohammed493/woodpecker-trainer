@@ -103,6 +103,10 @@ function mergeBlobs(local: SyncBlob, remote: SyncBlob | null): SyncBlob {
   for (const [id, entry] of Object.entries(local.progress)) {
     const other = progress[id];
     if (!other || entry.lastSeen >= other.lastSeen) progress[id] = entry;
+    // Motif tags are immutable per position: keep whichever side has them.
+    else if (!other.themes?.length && entry.themes?.length) {
+      progress[id] = { ...other, themes: entry.themes };
+    }
   }
 
   const history = new Map<string, HistoryEntry>();

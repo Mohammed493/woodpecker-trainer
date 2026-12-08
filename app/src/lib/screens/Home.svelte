@@ -2,7 +2,7 @@
   import { app, type SavedSet } from '../stores.svelte';
   import { SAMPLE_PUZZLES } from '../sample';
   import { openCourse, packThemes, puzzlesById, type PackTheme } from '../backend';
-  import { formatDuration, shuffle } from '../format';
+  import { formatDuration, prettyTheme, shuffle } from '../format';
   import Icon from '../Icon.svelte';
   import type { Puzzle } from '../types';
 
@@ -24,6 +24,16 @@
   const activePack = $derived(
     app.packs.find((pack) => pack.path === selectedPack) ?? app.packs[0] ?? null,
   );
+  /** Worst motifs with enough history; updates as attempts land. */
+  const weakMotifs = $derived(app.weakMotifs(3));
+  const weaknessHint = $derived.by(() => {
+    if (weakMotifs.length > 0) {
+      return weakMotifs.map((row) => prettyTheme(row.theme)).join(', ');
+    }
+    return app.attemptTotal > 0
+      ? 'Solve a few more positions to rank your motifs'
+      : 'Solve a few positions to find your weak spots';
+  });
   const startCount = $derived(Math.max(1, Math.min(200, Math.round(count) || 10)));
   const visibleThemes = $derived.by(() => {
     const query = themeSearch.trim().toLowerCase();
@@ -62,14 +72,15 @@
       });
   });
 
+  // Motif tags for older attempts live in the pack; fill them in once it is loaded.
+  $effect(() => {
+    if (app.packs.length > 0) void app.backfillThemes();
+  });
+
   function toggleTheme(name: string): void {
     selectedThemes = selectedThemes.includes(name)
       ? selectedThemes.filter((theme) => theme !== name)
       : [...selectedThemes, name];
-  }
-
-  function prettyTheme(name: string): string {
-    return name.charAt(0).toUpperCase() + name.slice(1);
   }
 
   function themeLabel(): string | null {
@@ -174,6 +185,22 @@
     const items: Puzzle[] = fromPack ?? shuffle(SAMPLE_PUZZLES).slice(0, count);
     const title = fromPack && app.packs[0] ? `${app.packs[0].name} · ${count}` : label;
     app.startSession(items, 'pack', title);
+  }
+
+  /** A mixed set drawn from the motifs this player misses most. */
+  async function weaknessDrill(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      const themes = await app.startWeaknessDrill({
+        count: startCount,
+        minRating: Math.min(minRating, maxRating),
+        maxRating: Math.max(minRating, maxRating),
+      });
+      if (!themes) app.notify('Solve a few positions to find your weak motifs');
+    } finally {
+      busy = false;
+    }
   }
 
   async function reviewSession(count: number): Promise<void> {
@@ -329,6 +356,11 @@
       <Icon name="chart" size={20} />
       <strong>Speed round</strong>
       <span class="muted">Five positions, timer on</span>
+    </button>
+    <button class="action" onclick={weaknessDrill} disabled={busy}>
+      <Icon name="target" size={20} />
+      <strong>Weakness drill</strong>
+      <span class="muted">{weaknessHint}</span>
     </button>
   </div>
 
@@ -531,6 +563,16 @@
   .action:hover {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
     background: var(--panel-2);
+  }
+
+  .action:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .action:disabled:hover {
+    border-color: var(--line);
+    background: var(--panel);
   }
 
   .action :global(svg) {

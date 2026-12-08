@@ -16,7 +16,7 @@ The Woodpecker Method works by re-solving the same set faster each cycle until t
 - train the same set in timed cycles with target times and full history
 - pause any session and come back to it — a cycle survives a detour into a Lichess drill
 - keep progress safe with rolling local backups and signed self-updates
-- drill any motif from the Lichess library, weighted by your weaknesses
+- drill any motif from the Lichess library, or one tap for a set built from the motifs you miss most
 - import any PGN book as a course
 - works offline; no account, no tracking
 

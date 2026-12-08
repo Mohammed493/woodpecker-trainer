@@ -1,7 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { app } from '../stores.svelte';
-  import { puzzlesById } from '../backend';
-  import { dayKey, formatDuration } from '../format';
+  import { dayKey, formatDuration, prettyTheme } from '../format';
 
   const days = $derived.by(() => {
     const out: { key: string; label: string; active: boolean }[] = [];
@@ -40,78 +40,18 @@
     return id;
   }
 
-  interface MotifRow {
-    theme: string;
-    attempts: number;
-    solved: number;
-    positions: number;
-  }
-
-  let motifs = $state<MotifRow[]>([]);
-  let motifsLoading = $state(false);
-  /** Theme tags are stable per Lichess id, so fetch each position only once. */
-  const themeCache = new Map<number, string[]>();
-
-  // Theme tags live in the pack, so look up solved Lichess positions and aggregate.
-  $effect(() => {
-    const pack = app.packs[0];
-    const progress = app.progress;
-    // Touch each entry so a new attempt re-runs the aggregation.
-    let stamp = 0;
-    for (const value of Object.values(progress)) stamp += value.attempts + value.solved;
-    void stamp;
-
-    const ids = Object.keys(progress)
-      .filter((id) => id.startsWith('lichess:'))
-      .map((id) => Number(id.slice('lichess:'.length)))
-      .filter((id) => Number.isFinite(id));
-
-    if (!pack || ids.length === 0) {
-      motifs = [];
-      motifsLoading = false;
-      return;
-    }
-
-    let cancelled = false;
-    motifsLoading = true;
-    void (async () => {
-      const missing = ids.filter((id) => !themeCache.has(id));
-      for (let offset = 0; offset < missing.length; offset += 500) {
-        const chunk = missing.slice(offset, offset + 500);
-        try {
-          for (const puzzle of await puzzlesById(pack.path, chunk)) {
-            themeCache.set(Number(puzzle.id.slice('lichess:'.length)), puzzle.themes ?? []);
-          }
-        } catch {
-          // Pack removed or replaced: leave those positions untagged.
-        }
-      }
-      if (cancelled) return;
-
-      const aggregate = new Map<string, MotifRow>();
-      for (const id of ids) {
-        const list = themeCache.get(id);
-        const row = progress[`lichess:${id}`];
-        if (!list || !row) continue;
-        for (const theme of list) {
-          const entry = aggregate.get(theme) ?? { theme, attempts: 0, solved: 0, positions: 0 };
-          entry.attempts += row.attempts;
-          entry.solved += row.solved;
-          entry.positions += 1;
-          aggregate.set(theme, entry);
-        }
-      }
-
-      motifs = [...aggregate.values()]
-        .sort((a, b) => b.attempts - a.attempts || a.theme.localeCompare(b.theme))
-        .slice(0, 12);
-      motifsLoading = false;
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+  /** Motif tags are cached on each position when it is first attempted. */
+  onMount(() => {
+    void app.backfillThemes();
   });
+
+  const motifs = $derived(app.motifStats.slice(0, 12));
+  const weak = $derived(app.weakMotifs(3));
+
+  async function trainWeakest(): Promise<void> {
+    const themes = await app.startWeaknessDrill({ count: 10 });
+    if (!themes) app.notify('Solve a few more positions to rank your motifs');
+  }
 </script>
 
 <section class="stack">
@@ -184,19 +124,28 @@
   <div class="card">
     <div class="spread">
       <h2 class="section">Motifs</h2>
-      <span class="tag">Lichess pack</span>
+      <div class="row">
+        <span class="tag">Lichess pack</span>
+        {#if motifs.length > 0}
+          <button class="btn ghost" onclick={trainWeakest}>Drill weakest</button>
+        {/if}
+      </div>
     </div>
-    {#if motifsLoading && motifs.length === 0}
-      <p class="muted">Reading motif tags…</p>
-    {:else if motifs.length === 0}
+    {#if motifs.length === 0}
       <p class="muted">
         Solve Lichess positions from an installed pack to see accuracy by motif.
       </p>
     {:else}
+      <p class="muted small">
+        {#if weak.length > 0}
+          Weakest: {weak.map((row) => prettyTheme(row.theme)).join(', ')}.
+        {/if}
+        Length, phase and quality tags are left out so the list stays tactical.
+      </p>
       <ul class="rows">
         {#each motifs as row}
           <li>
-            <span class="theme">{row.theme}</span>
+            <span class="theme">{prettyTheme(row.theme)}</span>
             <span class="bar">
               <span style={`width:${Math.round((row.solved / row.attempts) * 100)}%`}></span>
             </span>
@@ -285,7 +234,6 @@
   .theme {
     min-width: 110px;
     font-size: 13px;
-    text-transform: capitalize;
   }
 
   .bar {
