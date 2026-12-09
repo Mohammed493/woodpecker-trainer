@@ -589,7 +589,7 @@
       (CC0). The Woodpecker Method book is copyright Quality Chess; PGN courses are imported locally
       and never redistributed.
     </p>
-    <p class="muted">Built with Svelte, Tauri and shakmaty.</p>
+    <p class="muted">Built with Svelte, Tauri, shakmaty and Stockfish (GPL-3.0).</p>
   </div>
 </section>
 
