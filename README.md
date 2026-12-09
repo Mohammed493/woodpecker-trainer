@@ -17,6 +17,7 @@ The Woodpecker Method works by re-solving the same set faster each cycle until t
 - pause any session and come back to it — a cycle survives a detour into a Lichess drill
 - keep progress safe with rolling local backups and signed self-updates on Windows and Android
 - drill any motif from the Lichess library, or one tap for a set built from the motifs you miss most
+- after a wrong move, the bundled Stockfish explains what it allowed and what was stronger
 - import any PGN book as a course
 - works offline; no account, no tracking
 
@@ -113,11 +114,12 @@ saved sets, PGN course import, chessground trainer with key-move and full-line m
 Woodpecker cycles with targets and history, pause/resume for any session, spaced review,
 stats with a motif breakdown, progress export/import, rolling local backups, optional Google
 sign-in with Supabase sync, a Tauri desktop shell, signed Windows installers that self-update
-from GitHub Releases, and a signed arm64 Android release APK. Remaining for v1: the PWA data
-path.
+from GitHub Releases, a signed arm64 Android APK that updates in-app, and a bundled Stockfish
+that explains rejected moves. Remaining for v1: the PWA data path.
 
 ## License
 
-GPL-3.0. Chess puzzle data © Lichess, CC0.
+GPL-3.0. Chess puzzle data © Lichess, CC0. Third-party components, including the bundled
+Stockfish engine, are listed in [`NOTICE`](NOTICE).
 "Woodpecker Method" is a book by Axel Smith and Hans Tikkanen; this project is
 not affiliated with the authors or Quality Chess, and ships none of their content.

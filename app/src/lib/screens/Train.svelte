@@ -67,6 +67,7 @@
         animationMs={app.settings.animationMs}
         autoNextMs={app.settings.autoNextMs}
         coordinates={app.settings.coordinates}
+        engine={app.settings.engine}
         index={session.index}
         total={session.items.length}
         {onresult}

@@ -16,3 +16,5 @@
 *.mp3 binary
 *.webm binary
 *.mp4 binary
+*.wasm binary
+*.apk binary

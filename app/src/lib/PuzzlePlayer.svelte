@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import Board from './board/Board.svelte';
   import { applyUci, inCheck, isPromotion, legalDests, moveList, sideToMove } from './chess';
+  import { explainWrong, type WrongReport } from './engine';
   import { formatMs } from './format';
   import { playSound } from './sound';
   import type { Attempt, Outcome, Puzzle } from './types';
@@ -14,6 +15,8 @@
     animationMs: number;
     autoNextMs: number;
     coordinates: boolean;
+    /** Explain wrong moves with Stockfish; off skips loading the engine. */
+    engine: boolean;
     index: number;
     total: number;
     onresult: (attempt: Attempt) => void;
@@ -28,6 +31,7 @@
     animationMs,
     autoNextMs,
     coordinates,
+    engine,
     index,
     total,
     onresult,
@@ -60,6 +64,12 @@
   let playing = $state(false);
   /** True once a failed position has finished revealing the solution. */
   let revealed = $state(false);
+  /** Stockfish's explanation of the rejected move, once it arrives. */
+  let report = $state<WrongReport | null>(null);
+  let analysing = $state(false);
+  let lastWrong = $state<{ fen: string; played: string; book: string } | null>(null);
+  /** Bumped on reset so a late analysis never lands on the next puzzle. */
+  let analysisGeneration = 0;
 
   let timers: ReturnType<typeof setTimeout>[] = [];
   let tick: ReturnType<typeof setInterval> | null = null;
@@ -98,6 +108,7 @@
 
   function reset(keepStats = false): void {
     clearTimers();
+    analysisGeneration += 1;
     phase = 'intro';
     ply = 0;
     boardFen = puzzle.fen;
@@ -108,6 +119,9 @@
     playing = false;
     alreadyRecorded = false;
     revealed = false;
+    report = null;
+    analysing = false;
+    lastWrong = null;
     elapsedMs = 0;
     firstMoveMs = null;
     if (!keepStats) {
@@ -171,7 +185,7 @@
     const uci = from + to + (promotion ?? '');
     const expected = puzzle.solution[ply];
     if (uci !== expected) {
-      failMove();
+      failMove(uci);
       return;
     }
     advance(uci);
@@ -224,32 +238,73 @@
     after(Math.max(220, animationMs + 120), step);
   }
 
-  function failMove(): void {
+  function failMove(playedUci: string): void {
     playSound('wrong', sound);
     wrongFlash = true;
     refresh = -refresh - 1; // force a redraw, toggling the shake class
     after(220, () => {
       wrongFlash = false;
     });
-    fail('failed');
+    fail('failed', playedUci);
   }
 
-  function fail(reason: Outcome): void {
+  function fail(reason: Outcome, playedUci?: string): void {
     if (phase === 'solved') return;
     stopClock();
     phase = 'failed';
     record('failed');
     playing = true;
+    const settled = requestExplanation(playedUci);
     // Reveal the remaining moves so the position is never left hanging, then move
-    // on like a solved position instead of waiting for a click.
+    // on like a solved position instead of waiting for a click. Hold the position
+    // until the engine has had its say, so the explanation can be read — but never
+    // longer than a few seconds, even if the engine is slow or stuck.
+    const cap = new Promise<void>((resolve) => {
+      after(10_000, resolve);
+    });
     after(520, () => {
       autoplay(false, () => {
         revealed = true;
         playing = false;
-        after(Math.max(1400, autoNextMs), onnext);
+        void Promise.race([settled, cap]).finally(() => {
+          const wait = report ? Math.max(6500, autoNextMs) : Math.max(1400, autoNextMs);
+          after(wait, onnext);
+        });
       });
     });
     void reason;
+  }
+
+  /** Ask Stockfish about the rejected move in the background. */
+  function requestExplanation(playedUci?: string): Promise<void> {
+    report = null;
+    lastWrong = null;
+    if (!engine || !playedUci) return Promise.resolve();
+    const book = puzzle.solution[ply];
+    if (!book) return Promise.resolve();
+    lastWrong = { fen: boardFen, played: playedUci, book };
+    return explain(lastWrong.fen, lastWrong.played, lastWrong.book);
+  }
+
+  function explain(fen: string, played: string, book: string): Promise<void> {
+    const generation = analysisGeneration;
+    analysing = true;
+    return explainWrong({ fen, playedUci: played, bookUci: book, solver })
+      .then((result) => {
+        if (generation === analysisGeneration) report = result;
+      })
+      .catch(() => {
+        // Engine unavailable (or too slow): keep the plain "not quite" banner.
+      })
+      .finally(() => {
+        if (generation === analysisGeneration) analysing = false;
+      });
+  }
+
+  /** Retry after a failed analysis, or explain without waiting for the auto-run. */
+  function why(): void {
+    if (!lastWrong || analysing) return;
+    void explain(lastWrong.fen, lastWrong.played, lastWrong.book);
   }
 
   function solved(): void {
@@ -374,8 +429,20 @@
 
     {#if phase === 'failed'}
       <p class="banner bad">
-        {revealed ? 'Not quite — solution shown. Moving on.' : 'Not quite. The line is playing out.'}
+        {revealed ? 'Not quite — solution shown.' : 'Not quite. The line is playing out.'}
       </p>
+      {#if analysing}
+        <p class="banner hint">Asking Stockfish…</p>
+      {:else if report}
+        <div
+          class="banner why"
+          class:why-bad={report.tone === 'bad'}
+          class:why-warn={report.tone === 'warn'}
+        >
+          <strong>{report.headline}</strong>
+          <span>{report.detail}</span>
+        </div>
+      {/if}
     {:else if phase === 'solved'}
       <p class="banner good">Solved in {formatMs(elapsedMs)}</p>
     {:else if hints > 0}
@@ -391,6 +458,9 @@
       {:else if phase === 'failed'}
         <button class="btn" onclick={retry}>Retry</button>
         <button class="btn primary" onclick={onnext}>Next</button>
+        {#if engine && lastWrong && !report && !analysing}
+          <button class="btn ghost" onclick={why}>Explain with Stockfish</button>
+        {/if}
       {:else if phase === 'solved'}
         <button class="btn" onclick={onnext}>Next</button>
       {:else}
@@ -542,6 +612,29 @@
   .banner.hint {
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--accent);
+  }
+
+  .banner.why {
+    display: grid;
+    gap: 4px;
+    background: color-mix(in srgb, var(--good) 12%, transparent);
+    border-left: 3px solid var(--good);
+    color: var(--text);
+  }
+
+  .banner.why.why-warn {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-left-color: var(--accent);
+  }
+
+  .banner.why.why-bad {
+    background: color-mix(in srgb, var(--bad) 14%, transparent);
+    border-left-color: var(--bad);
+  }
+
+  .banner.why span {
+    font-size: 13px;
+    color: var(--muted);
   }
 
   .actions {

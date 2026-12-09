@@ -19,6 +19,8 @@ export interface Settings {
   animationMs: number;
   autoNextMs: number;
   coordinates: boolean;
+  /** Explain rejected moves with the bundled Stockfish engine. */
+  engine: boolean;
   /** Share of the previous cycle's time a new cycle aims for. */
   cycleFactor: number;
 }
@@ -139,6 +141,7 @@ const DEFAULTS: Settings = {
   animationMs: 180,
   autoNextMs: 900,
   coordinates: true,
+  engine: true,
   cycleFactor: 0.6,
 };
 

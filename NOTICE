@@ -1,0 +1,39 @@
+# Third-party notices
+
+Woodpecker Trainer is licensed under the GNU General Public License v3.0 or
+later; see `LICENSE`. The following components are included or linked.
+
+## Bundled engine
+
+**Stockfish** (via [Stockfish.js 19](https://github.com/nmrugg/stockfish.js),
+lite single-threaded WASM build) — © the Stockfish developers.
+Licence: GPL-3.0. Bundled unmodified in `app/public/engine/`; the licence text is
+`app/public/engine/COPYING.txt`. Source:
+<https://github.com/official-stockfish/Stockfish> and
+<https://github.com/nmrugg/stockfish.js>.
+
+## Frontend
+
+- **chessground** 9 — © Lichess contributors. GPL-3.0-or-later.
+- **cburnett piece set** (via chessground) — © Colin M.L. Burnett.
+  CC BY-SA 3.0.
+- **chess.js** 1 — © Jeff Hlywa. BSD-2-Clause.
+- **Svelte** 5 — MIT.
+- **Vite** — MIT.
+- **Supabase JS** — MIT.
+
+## Desktop and mobile shell
+
+- **Tauri** 2 — MIT or Apache-2.0.
+- **tauri-plugin-upload**, **tauri-plugin-android-installer** — MIT or
+  Apache-2.0.
+- **rusqlite** — MIT.
+
+## Chess logic
+
+- **shakmaty** and **pgn-reader** — © Niklas Fiekas. GPL-3.0.
+
+## Data
+
+- **Lichess puzzle database** — released under CC0. Credits to Lichess
+  (<https://lichess.org>) appear in the app's About section.

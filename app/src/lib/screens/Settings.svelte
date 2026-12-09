@@ -319,6 +319,22 @@
       />
     </label>
 
+    <label class="switch">
+      <span>Stockfish explanations</span>
+      <input
+        type="checkbox"
+        checked={app.settings.engine}
+        onchange={(e) => {
+          app.settings.engine = e.currentTarget.checked;
+          app.save();
+        }}
+      />
+    </label>
+    <p class="muted small">
+      After a wrong move, the bundled Stockfish explains what it allows and what was stronger. It
+      runs on this device and needs no connection.
+    </p>
+
     <label class="stack range">
       <span>Animation: {app.settings.animationMs} ms</span>
       <input
