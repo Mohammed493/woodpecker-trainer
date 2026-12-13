@@ -29,6 +29,13 @@ Licence: GPL-3.0. Bundled unmodified in `app/public/engine/`; the licence text i
   Apache-2.0.
 - **rusqlite** — MIT.
 
+## Networking (shared course links)
+
+- **ureq** 2 — MIT or Apache-2.0.
+- **rustls** and **rustls-webpki** — Apache-2.0, MIT or ISC.
+- **ring** — ISC-style licence; © Brian Smith and contributors.
+- **webpki-roots** — MPL-2.0 (Mozilla root certificates).
+
 ## Chess logic
 
 - **shakmaty** and **pgn-reader** — © Niklas Fiekas. GPL-3.0.
