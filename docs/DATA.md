@@ -170,6 +170,20 @@ items(id, source_kind='course', chapter_id, ord,
 Course export (`.wcourse`) is the same tables in a standalone SQLite file, so a set can be shared
 without sharing the book's text beyond what the user imported.
 
+### 3.5 PGN export
+
+**Export PGN** in Courses rebuilds one PGN from the open course: `Event` = course name,
+`White` = chapter (the importer's chapter key), `Black` = exercise name, and `SetUp`/`FEN` point at
+the position after the automatic setup move (for a Woodpecker course that is the exercise itself).
+The mainline is written from `solution_san` when it is present, otherwise each UCI move is replayed
+through `wt-core`; per-ply comments follow their move. Because every rule matches the parser in
+§3.2, the export imports back into the same chapters and exercise names.
+
+Settings → **Import link** accepts an `https://` URL instead of a file. The download runs in Rust
+(`import_course_url`, `ureq`, 20 s timeout, 5 MB cap) rather than the web view, so hosts without
+CORS headers work; it then follows the same `install_course` path as a picked file. The browser
+build hides this action because it has no course store.
+
 ### 3.4 Golden test expectations
 
 - Parse the Woodpecker PGN → 1,168 games, **1,145 with FEN**, 8 exercise chapters + 2 example chapters.
@@ -227,7 +241,12 @@ training item, so a pack upgrade cannot corrupt progress.
 - The newest 10 files are kept. The backend accepts only `wt-<digits>.json`, rejects JSON that
   is not an object and files over 16 MB, and prunes older snapshots on every write.
 - Settings → Backups lists date and size and offers Restore, Delete and Back up now.
-- Snapshots include settings, progress, history, cycles, saved sets, streak days, the active
-  session and paused sessions. They are device-local and independent of Supabase sync.
+- Snapshots include settings, progress, history, cycles, saved sets, streak days, the per-day
+  quest journal, the active session and paused sessions. They are device-local and independent of
+  Supabase sync.
+- The journal (`{ "YYYY-MM-DD": { attempts, solved, clean, reviews } }`, last 90 days) is
+  deliberately **not** synced: merging two devices' counters would double-count the same day.
+  Quests and the daily pattern therefore reset at local midnight on each device independently, and
+  the belt is derived from the synced `solvedTotal`.
 - Restore replaces local state and calls `save()`; the next sync merges the restored state with
   the account snapshot.
