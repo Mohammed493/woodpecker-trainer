@@ -436,6 +436,28 @@ fn import_course_base64(app: AppHandle, name: String, data: String) -> Result<Co
     install_course(&app, &text, &title, &name)
 }
 
+/// The largest shared PGN the link importer will accept.
+const MAX_SHARED_PGN_BYTES: usize = 5_000_000;
+
+/// Fetch a shared PGN over https. Kept separate from the command so the
+/// network path can be exercised without a Tauri app handle.
+fn download_shared_pgn(url: &str) -> Result<String, String> {
+    if !url.starts_with("https://") {
+        return Err("only https:// links are supported".into());
+    }
+    let response = ureq::get(url)
+        .timeout(Duration::from_secs(20))
+        .call()
+        .map_err(|e| format!("download failed: {e}"))?;
+    let text = response
+        .into_string()
+        .map_err(|e| format!("reading the download: {e}"))?;
+    if text.len() > MAX_SHARED_PGN_BYTES {
+        return Err("that PGN is larger than 5 MB".into());
+    }
+    Ok(text)
+}
+
 /// Download a shared PGN. The request runs in Rust, so a host without CORS
 /// headers still works; only https is accepted and the body is size-capped.
 #[tauri::command]
@@ -444,19 +466,7 @@ fn import_course_url(
     url: String,
     name: Option<String>,
 ) -> Result<CourseSummary, String> {
-    if !url.starts_with("https://") {
-        return Err("only https:// links are supported".into());
-    }
-    let response = ureq::get(&url)
-        .timeout(Duration::from_secs(20))
-        .call()
-        .map_err(|e| format!("download failed: {e}"))?;
-    let text = response
-        .into_string()
-        .map_err(|e| format!("reading the download: {e}"))?;
-    if text.len() > 5_000_000 {
-        return Err("that PGN is larger than 5 MB".into());
-    }
+    let text = download_shared_pgn(&url)?;
 
     let fallback = url
         .split('?')
@@ -727,5 +737,28 @@ mod backup_tests {
         ] {
             assert!(!is_backup_name(name), "{name:?} should be rejected");
         }
+    }
+}
+
+#[cfg(test)]
+mod import_url_tests {
+    use super::download_shared_pgn;
+
+    #[test]
+    fn only_https_is_accepted() {
+        for url in ["http://example.com/a.pgn", "file:///tmp/a.pgn", "ftp://x/a.pgn"] {
+            assert!(download_shared_pgn(url).is_err(), "{url} should be rejected");
+        }
+    }
+
+    /// Hits the network. Run with `cargo test -p woodpecker -- --ignored`.
+    #[test]
+    #[ignore = "downloads a file from the internet"]
+    fn downloads_a_shared_pgn() {
+        let text = download_shared_pgn(
+            "https://gist.githubusercontent.com/Mohammed493/23d715e07d31c6829ab940f4985b65f5/raw/1e5c656ec6517213280e6d32f8ba67330fb3ffd7/link-test.pgn",
+        )
+        .unwrap();
+        assert!(text.contains("[Event \"Link import test\"]"));
     }
 }
