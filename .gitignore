@@ -17,6 +17,8 @@ courses/
 *.wpack
 *.wcourse
 *.pgn
+# The only committed PGN is a hand-written test fixture, never book or pack data.
+!docs/fixtures/*.pgn
 
 # local env
 .env

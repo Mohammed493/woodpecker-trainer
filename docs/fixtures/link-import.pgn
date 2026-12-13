@@ -1,0 +1,12 @@
+[Event "Link import test"]
+[Site "Test"]
+[Date "2026.12.13"]
+[Round "-"]
+[White "Test Chapter"]
+[Black "Test 1"]
+[Result "*"]
+[SetUp "1"]
+[FEN "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 4 4"]
+[Annotator "Woodpecker Trainer"]
+
+4. Qxf7# *
