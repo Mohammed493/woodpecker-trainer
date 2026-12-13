@@ -756,7 +756,7 @@ mod import_url_tests {
     #[ignore = "downloads a file from the internet"]
     fn downloads_a_shared_pgn() {
         let text = download_shared_pgn(
-            "https://gist.githubusercontent.com/Mohammed493/23d715e07d31c6829ab940f4985b65f5/raw/1e5c656ec6517213280e6d32f8ba67330fb3ffd7/link-test.pgn",
+            "https://raw.githubusercontent.com/Mohammed493/woodpecker-trainer/main/docs/fixtures/link-import.pgn",
         )
         .unwrap();
         assert!(text.contains("[Event \"Link import test\"]"));
