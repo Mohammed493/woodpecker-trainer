@@ -17,8 +17,10 @@ The Woodpecker Method works by re-solving the same set faster each cycle until t
 - pause any session and come back to it — a cycle survives a detour into a Lichess drill
 - keep progress safe with rolling local backups and signed self-updates on Windows and Android
 - drill any motif from the Lichess library, or one tap for a set built from the motifs you miss most
+- see your blind spots on a motif radar and train naming the idea in Pattern Lab
+- a daily pattern, three daily quests and a belt ladder that turn a long grind into short sessions
 - after a wrong move, the bundled Stockfish explains what it allowed and what was stronger
-- import any PGN book as a course
+- import any PGN book as a course, and export a course as PGN to share it (or import a shared link)
 - works offline; no account, no tracking
 
 ## Targets
@@ -110,12 +112,15 @@ Lichess puzzle database and any PGN you have the right to use.
 ## Status
 
 Working today: pack build/import/sample, themed drills with motif and rating filters,
-saved sets, PGN course import, chessground trainer with key-move and full-line modes,
-Woodpecker cycles with targets and history, pause/resume for any session, spaced review,
-stats with a motif breakdown, progress export/import, rolling local backups, optional Google
-sign-in with Supabase sync, a Tauri desktop shell, signed Windows installers that self-update
-from GitHub Releases, a signed arm64 Android APK that updates in-app, and a bundled Stockfish
-that explains rejected moves. Remaining for v1: the PWA data path.
+saved sets, PGN course import and PGN export for sharing (plus import from an https link),
+chessground trainer with key-move and full-line modes, Woodpecker cycles with targets and
+history, pause/resume for any session, spaced review, stats with a motif breakdown, Pattern Lab
+(motif radar and name-the-motif quiz), a date-seeded daily pattern, daily quests and a belt
+ladder, progress export/import, rolling local backups, optional Google sign-in with Supabase sync,
+a Tauri desktop shell, signed Windows installers that self-update from GitHub Releases, a signed
+arm64 Android APK that updates in-app, and a bundled Stockfish that explains rejected moves.
+Remaining for v2: iOS, macOS and Linux builds, which need their native build hosts. The PWA data
+path is still outstanding.
 
 ## License
 

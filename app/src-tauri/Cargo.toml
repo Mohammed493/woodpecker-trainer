@@ -1,6 +1,6 @@
 [package]
 name = "woodpecker"
-version = "0.2.0"
+version = "0.3.0"
 description = "Woodpecker Trainer desktop shell"
 edition = "2021"
 license = "GPL-3.0-or-later"
@@ -24,6 +24,8 @@ wt-pack = { path = "../../crates/pack" }
 wt-course = { path = "../../crates/course" }
 anyhow = "1"
 base64 = "0.22"
+# Fetching a shared course link server-side avoids the webview's CORS rules.
+ureq = { version = "2", default-features = false, features = ["tls"] }
 
 # Desktop only: the updater has no mobile support, and Android installs new APKs.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

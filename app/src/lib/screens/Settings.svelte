@@ -13,6 +13,7 @@
     importPackFile,
     importCourse,
     importCourseFile,
+    importCourseUrl,
     deletePack,
     formatBytes,
     type BackupInfo,
@@ -20,6 +21,7 @@
 
   let packInput = $state<HTMLInputElement | null>(null);
   let courseInput = $state<HTMLInputElement | null>(null);
+  let courseUrl = $state('');
 
   onMount(() => {
     if (backups.available) void backups.refresh();
@@ -111,6 +113,41 @@
     );
   }
 
+  /**
+   * Marketplace-style import: a course shared as a PGN link. Only https is
+   * accepted, and the file is handed to the same importer as a picked file.
+   */
+  async function addCourseUrl(): Promise<void> {
+    const raw = courseUrl.trim();
+    if (!raw) return;
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      app.notify('Enter a full https:// link');
+      return;
+    }
+    if (url.protocol !== 'https:') {
+      app.notify('Only https:// links are supported');
+      return;
+    }
+
+    app.libraryBusy = true;
+    app.libraryError = null;
+    try {
+      const file = decodeURIComponent(url.pathname.split('/').pop() ?? '').replace(/\.pgn$/i, '');
+      const summary = await importCourseUrl(url.toString(), file || undefined);
+      app.notify(`Imported ${summary.name}`);
+      courseUrl = '';
+      await app.loadLibrary();
+    } catch (error) {
+      app.libraryError = String(error);
+      app.notify('Could not import that link');
+    } finally {
+      app.libraryBusy = false;
+    }
+  }
+
   function exportProgress(): void {
     const payload = {
       version: 1,
@@ -160,6 +197,7 @@
     app.cycles = [];
     app.sets = [];
     app.streakDays = [];
+    app.journal = {};
     app.session = null;
     app.parked = [];
     app.summary = null;
@@ -453,6 +491,26 @@
           bind:this={courseInput}
           onchange={addCourseFile}
         />
+        <div class="row link-import">
+          <input
+            class="url"
+            type="url"
+            placeholder="https://example.com/book.pgn"
+            aria-label="Course PGN link"
+            bind:value={courseUrl}
+          />
+          <button
+            class="btn ghost"
+            onclick={addCourseUrl}
+            disabled={app.libraryBusy || !courseUrl.trim()}
+          >
+            Import link
+          </button>
+        </div>
+        <p class="muted small">
+          Share a course by exporting it as PGN from Courses; import someone else’s link here.
+          Links must use https.
+        </p>
         {#if app.libraryError}
           <p class="muted small error">{app.libraryError}</p>
         {/if}
@@ -719,6 +777,15 @@
 
   .hidden-file {
     display: none;
+  }
+
+  .link-import {
+    flex-wrap: wrap;
+  }
+
+  .url {
+    flex: 1;
+    min-width: 180px;
   }
 </style>
 

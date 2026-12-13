@@ -7,10 +7,10 @@ import {
   type CourseSummary,
   type PackSummary,
 } from './backend';
-import { prettyTheme, shuffle } from './format';
+import { dayKey, prettyTheme, shuffle } from './format';
 import { SAMPLE_PUZZLES } from './sample';
 
-export type Route = 'home' | 'train' | 'summary' | 'courses' | 'stats' | 'settings';
+export type Route = 'home' | 'train' | 'summary' | 'courses' | 'lab' | 'stats' | 'settings';
 
 export interface Settings {
   mode: 'key' | 'full';
@@ -81,11 +81,61 @@ const META_THEMES = new Set([
   'mate',
 ]);
 
+/** True for a tag that names a tactical idea, not length, phase or quality. */
+export function isTacticalTheme(theme: string): boolean {
+  return !META_THEMES.has(theme);
+}
+
 /** A motif needs this many attempts over at least this many positions to rank. */
 const WEAK_MIN_ATTEMPTS = 3;
 const WEAK_MIN_POSITIONS = 2;
 /** Pseudo-count pulling small samples toward the player's overall miss rate. */
 const WEAK_PRIOR_WEIGHT = 4;
+
+/**
+ * Today's training counters, kept per calendar day for quests. This is local
+ * bookkeeping: it is persisted and exported, but not merged across devices, so
+ * two phones cannot double-count the same day.
+ */
+export interface DayStats {
+  attempts: number;
+  solved: number;
+  /** Solved without using a hint. */
+  clean: number;
+  /** Solved during a spaced-review session. */
+  reviews: number;
+}
+
+export interface Quest {
+  id: string;
+  label: string;
+  detail: string;
+  goal: number;
+  progress: number;
+  done: boolean;
+}
+
+/** A rung on the solved-position ladder, shown as a belt. */
+export interface Belt {
+  index: number;
+  name: string;
+  color: string;
+  next: { name: string; at: number } | null;
+  /** Solves still needed for the next belt; 0 at the top. */
+  toNext: number;
+  /** Progress through the current belt, 0..1. */
+  progress: number;
+}
+
+const BELTS: { name: string; at: number; color: string }[] = [
+  { name: 'White', at: 0, color: '#e8eef7' },
+  { name: 'Yellow', at: 25, color: '#e8c84a' },
+  { name: 'Orange', at: 75, color: '#e8a33d' },
+  { name: 'Green', at: 150, color: '#4cc38a' },
+  { name: 'Blue', at: 300, color: '#5aa9e6' },
+  { name: 'Brown', at: 600, color: '#b07d52' },
+  { name: 'Black', at: 1200, color: '#c3ccd9' },
+];
 
 export interface HistoryEntry {
   at: number;
@@ -130,6 +180,7 @@ interface Persisted {
   cycles: CycleRecord[];
   sets: SavedSet[];
   streak: { days: string[]; current: number };
+  journal: Record<string, DayStats>;
   session: Session | null;
   parked: ParkedSession[];
 }
@@ -172,6 +223,23 @@ function isParkedSession(value: unknown): value is ParkedSession {
   );
 }
 
+function sanitizeJournal(value: unknown): Record<string, DayStats> {
+  if (!isRecord(value)) return {};
+  const out: Record<string, DayStats> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!isRecord(raw)) continue;
+    const number = (field: unknown): number =>
+      typeof field === 'number' && Number.isFinite(field) ? Math.max(0, Math.floor(field)) : 0;
+    out[key] = {
+      attempts: number(raw.attempts),
+      solved: number(raw.solved),
+      clean: number(raw.clean),
+      reviews: number(raw.reviews),
+    };
+  }
+  return out;
+}
+
 class AppState {
   route = $state<Route>('home');
   settings = $state<Settings>({ ...DEFAULTS });
@@ -180,6 +248,8 @@ class AppState {
   cycles = $state<CycleRecord[]>([]);
   sets = $state<SavedSet[]>([]);
   streakDays = $state<string[]>([]);
+  /** Per-day attempt counters for quests. Local to this device. */
+  journal = $state<Record<string, DayStats>>({});
   session = $state<Session | null>(null);
   /** Sessions set aside when another one started; resumable from Home and Courses. */
   parked = $state<ParkedSession[]>([]);
@@ -223,6 +293,7 @@ class AppState {
       cycles: this.cycles,
       sets: this.sets,
       streak: { days: this.streakDays, current: this.currentStreak },
+      journal: this.journal,
       session: this.session,
       parked: this.parked,
     };
@@ -250,6 +321,7 @@ class AppState {
     this.cycles = Array.isArray(data.cycles) ? data.cycles : [];
     this.sets = Array.isArray(data.sets) ? data.sets : [];
     this.streakDays = Array.isArray(data.streak?.days) ? data.streak.days : [];
+    this.journal = sanitizeJournal(data.journal);
     this.session = isSession(data.session) ? data.session : null;
     this.parked = Array.isArray(data.parked) ? data.parked.filter(isParkedSession) : [];
   }
@@ -298,6 +370,51 @@ class AppState {
   get accuracy(): number {
     const attempts = this.attemptTotal;
     return attempts === 0 ? 0 : Math.round((this.solvedTotal / attempts) * 100);
+  }
+
+  /** Counters for today, used by quests. */
+  get today(): DayStats {
+    return this.journal[dayKey(new Date())] ?? { attempts: 0, solved: 0, clean: 0, reviews: 0 };
+  }
+
+  /**
+   * Three small daily goals derived from today's attempts. They reset at local
+   * midnight because the journal is keyed by date; nothing needs clearing.
+   */
+  get quests(): Quest[] {
+    const day = this.today;
+    const make = (id: string, label: string, detail: string, goal: number, progress: number): Quest => ({
+      id,
+      label,
+      detail,
+      goal,
+      progress: Math.min(progress, goal),
+      done: progress >= goal,
+    });
+    return [
+      make('warmup', 'Warm up', 'Solve 5 positions', 5, day.solved),
+      make('clean', 'Sharp eyes', 'Solve 3 with no hints', 3, day.clean),
+      make('review', 'Review', 'Clear 3 due positions', 3, day.reviews),
+    ];
+  }
+
+  get belt(): Belt {
+    let index = 0;
+    for (let i = 0; i < BELTS.length; i += 1) {
+      if (this.solvedTotal >= BELTS[i].at) index = i;
+    }
+    const current = BELTS[index];
+    const next = BELTS[index + 1] ?? null;
+    return {
+      index,
+      name: current.name,
+      color: current.color,
+      next: next ? { name: next.name, at: next.at } : null,
+      toNext: next ? Math.max(0, next.at - this.solvedTotal) : 0,
+      progress: next
+        ? Math.min(1, (this.solvedTotal - current.at) / (next.at - current.at))
+        : 1,
+    };
   }
 
   /** Share of attempts that were not solved, used as the weakness baseline. */
@@ -620,7 +737,26 @@ class AppState {
     session.results.push(attempt);
     const puzzle = session.items.find((item) => item.id === attempt.puzzleId);
     this.applyProgress(attempt, puzzle?.themes);
+    this.touchJournal(attempt);
     this.save();
+  }
+
+  /** Update today's quest counters. */
+  private touchJournal(attempt: Attempt): void {
+    const key = dayKey(new Date(attempt.at));
+    const day = this.journal[key] ?? { attempts: 0, solved: 0, clean: 0, reviews: 0 };
+    const next: DayStats = { ...day, attempts: day.attempts + 1 };
+    if (attempt.outcome === 'solved') {
+      next.solved += 1;
+      if (attempt.hints === 0) next.clean += 1;
+      if (this.session?.kind === 'review') next.reviews += 1;
+    }
+    const journal = { ...this.journal, [key]: next };
+    const keys = Object.keys(journal);
+    if (keys.length > 90) {
+      for (const stale of keys.sort().slice(0, keys.length - 90)) delete journal[stale];
+    }
+    this.journal = journal;
   }
 
   applyProgress(attempt: Attempt, themes?: string[]): void {

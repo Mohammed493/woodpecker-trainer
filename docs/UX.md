@@ -15,11 +15,12 @@ Home ── Train ── Summary
  │       └── Set up session (filters / course / review)
  ├── Library (Lichess filters, motifs)
  ├── Courses (Woodpecker + imported PGNs) ── Course ── Chapter ── Cycle
+ ├── Lab (motif radar, name-the-motif quiz, weakness drill)
  ├── Stats (overview, motifs, calendar, leeches)
  └── Settings (board, training, data, about)
 ```
 
-Desktop: left sidebar. Mobile: bottom tab bar (Home, Train, Courses, Stats, More).
+Desktop: left sidebar. Mobile: bottom tab bar (Home, Train, Courses, Lab, Stats, Settings).
 
 ---
 
@@ -28,8 +29,10 @@ Desktop: left sidebar. Mobile: bottom tab bar (Home, Train, Courses, Stats, More
 - **Continue** card: the active cycle or unfinished session, with progress and time.
 - **Paused sessions** card: sessions set aside when another one started (up to five), each with
   Resume and Discard. A paused cycle is also reachable from its chapter in Courses.
-- **Today** row: due reviews, streak, daily goal ring.
-- **Quick start** buttons: *Train 10*, *Weakness mix*, *Speed round*.
+- **Today** card: belt and progress to the next belt, the daily pattern (motif + *Solve 5*),
+  and three quests with counters. The daily card reads "done" after a full solve today.
+- **Quick start** buttons: *Train 10*, *Due review*, *Speed round* (ten positions),
+  *Weakness drill*, *Pattern lab*.
 - **Recent** list: last five sessions with accuracy and time.
 - Empty state (first run): *Import puzzles* and *Import a PGN course*.
 
@@ -150,11 +153,21 @@ timer on/off, target (auto or manual).
 
 ## 8. Stats
 
-- Overview: puzzles solved, accuracy, median time, rating estimate, streak, heatmap.
+- Overview: puzzles solved, accuracy, median time, rating estimate, streak, heatmap, belt and
+  today's counters.
 - Motifs: bar list sorted by weakness (accuracy × speed), tap → train that motif.
 - Speed: time-to-first-move trend, per motif.
 - Leeches: failed ≥ 3 times.
 - Cycle history: table + chart per set.
+
+Pattern Lab (own tab):
+
+- Motif radar: six most-trained tactical motifs; radius is accuracy, so the outer edge is where
+  you miss more. Labels use pretty names, and the weakest three are listed in words.
+- Name the motif: a sampled position (after its setup move, read-only board) with four motif
+  buttons from the position's own tags plus distractors. Answer reveals every correct tag and
+  the running score. No timer; *Next position* only after answering.
+- *Drill weakest* starts a weakness session without leaving the tab.
 
 Charts are plain SVG, responsive, with accessible tables behind a toggle.
 
@@ -166,7 +179,7 @@ Charts are plain SVG, responsive, with accessible tables behind a toggle.
 |---|---|
 | Board | piece set, board theme, coordinates, animation speed, sounds, brightness |
 | Training | key-move vs full-line, retry policy, hint policy, auto-next delay, timer visibility |
-| Data | packs, import PGN, import Lichess DB, export/import progress, clear data |
+| Data | packs, import PGN, import a shared PGN link, import Lichess DB, export/import progress, clear data |
 | About | licenses, credits, Lichess donation link, app version |
 
 ---

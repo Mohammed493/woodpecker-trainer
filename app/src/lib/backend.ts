@@ -176,6 +176,11 @@ export async function importCourseFile(file: File): Promise<CourseSummary> {
   return call<CourseSummary>('import_course_base64', { name: file.name, data: await base64(file) });
 }
 
+/** Download a shared PGN in Rust, where the webview's CORS rules do not apply. */
+export async function importCourseUrl(url: string, name?: string): Promise<CourseSummary> {
+  return call<CourseSummary>('import_course_url', { url, name });
+}
+
 export async function openCourse(path: string): Promise<Course> {
   const raw = await call<RawCourse>(`open_course`, { path });
   return {
@@ -190,6 +195,7 @@ export async function openCourse(path: string): Promise<Course> {
         id: `book:${slug(raw.name)}:${slug(chapter.name)}:${item.ord}`,
         fen: item.fen,
         solution: item.solution_uci,
+        solutionSan: item.solution_san,
         themes: [],
         source: 'book' as const,
         name: item.name,

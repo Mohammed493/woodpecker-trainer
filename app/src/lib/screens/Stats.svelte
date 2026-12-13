@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from '../stores.svelte';
+  import { dailyMotif } from '../daily';
   import { dayKey, formatDuration, prettyTheme } from '../format';
 
   const days = $derived.by(() => {
@@ -47,6 +48,9 @@
 
   const motifs = $derived(app.motifStats.slice(0, 12));
   const weak = $derived(app.weakMotifs(3));
+  const belt = $derived(app.belt);
+  const today = $derived(app.today);
+  const daily = $derived(dailyMotif());
 
   async function trainWeakest(): Promise<void> {
     const themes = await app.startWeaknessDrill({ count: 10 });
@@ -76,6 +80,37 @@
     <div class="metric">
       <span class="value">{app.currentStreak}</span>
       <span class="label">Streak</span>
+    </div>
+  </div>
+
+  <div class="card stack">
+    <div class="spread">
+      <div>
+        <h2 class="section">Belt</h2>
+        <p class="muted small">
+          {app.solvedTotal} solved · today {today.solved} solved
+          {#if app.quests.some((quest) => !quest.done)}
+            · {app.quests.filter((quest) => quest.done).length}/{app.quests.length} quests done
+          {:else}
+            · all quests done
+          {/if}
+        </p>
+      </div>
+      <span class="belt-pill" style={`--belt:${belt.color}`}>{belt.name}</span>
+    </div>
+    <div class="bar belt-bar" aria-hidden="true">
+      <span style={`width:${Math.round(belt.progress * 100)}%`}></span>
+    </div>
+    <p class="muted small">
+      {#if belt.next}
+        {belt.toNext} more solves to the {belt.next.name} belt ({belt.next.at} total).
+      {:else}
+        Top belt reached. Keep the streak going.
+      {/if}
+      Today’s pattern: {prettyTheme(daily)}.
+    </p>
+    <div class="row">
+      <button class="btn primary" onclick={() => (app.route = 'lab')}>Open pattern lab</button>
     </div>
   </div>
 
@@ -187,6 +222,22 @@
   .section {
     margin: 0 0 10px;
     font-size: 16px;
+  }
+
+  .belt-pill {
+    font-size: 12px;
+    font-weight: 650;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--belt) 50%, var(--line));
+    background: color-mix(in srgb, var(--belt) 18%, transparent);
+    color: var(--belt);
+    text-transform: capitalize;
+    white-space: nowrap;
+  }
+
+  .belt-bar span {
+    background: var(--belt);
   }
 
   .heat {

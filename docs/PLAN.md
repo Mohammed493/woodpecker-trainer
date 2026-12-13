@@ -252,12 +252,16 @@ Parsed from the PGN into chapters + items, stored in the user DB and optionally 
 - Desktop (Windows) + Android + PWA
 
 ### v2
-- Pattern Lab (motif radar, weakness-driven sets, "name the motif" mode)
-- Speed rounds, daily pattern, quests, belts
-- Stockfish hints ("why was my move wrong", alternative-move acceptance)
-- Cloud sync / accounts (optional server)
-- iOS build, macOS/Linux installers
-- Any-PGN course sharing, course marketplace-style import
+- Pattern Lab (motif radar, weakness-driven sets, "name the motif" mode) — **shipped**
+- Speed rounds, daily pattern, quests, belts — **shipped**
+- Stockfish hints ("why was my move wrong") — **shipped**; alternative-move acceptance is
+  deliberately omitted because Woodpecker cycles score exact recall (the explanation carries
+  that nuance)
+- Cloud sync / accounts (optional server) — **shipped**
+- Any-PGN course sharing, course marketplace-style import — **shipped** (PGN export + https link)
+- iOS build, macOS/Linux installers — **blocked**: iOS needs macOS + Xcode, macOS needs a Mac
+  and Linux needs a Linux toolchain/CI; no code change is required beyond the existing Tauri
+  targets, but none can be built or signed on the current Windows machine
 
 ### Later
 - Opening/endgame trainers, game analysis import, coach mode, multi-user profiles.
@@ -362,6 +366,14 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 ## 13. Implementation log
 
 **2026-12-09**
+
+- Pattern Lab (new `Lab` tab, `app/src/lib/screens/Lab.svelte`): an SVG motif radar plots accuracy on the six most-trained tactical motifs, with the outer edge meaning "miss more often", plus a plain-language weakest list and a **Drill weakest** shortcut that reuses `startWeaknessDrill`. A **name-the-motif** quiz samples up to 60 tagged positions from the installed pack (800–2200 rating, falling back to the built-in sample), shows the position after its setup move with a read-only board, and asks which motif it tests. Answers are the position's own Lichess tags; distractors are drawn from other sampled tags and then from a fixed common-motif list, so every option is a real motif. It keeps a session score, reveals every correct tag on answer, and needs no engine or timer.
+- Daily pattern on Home: `app/src/lib/daily.ts` rotates a 22-motif list by UTC date, so every install features the same idea on the same day. **Solve 5** samples five positions of that motif inside the chosen rating band, widens the band before giving up, falls back to the built-in sample, and labels the session `Daily pattern · <motif>`; the card switches to "done" once a session with that prefix was fully solved today.
+- Quests and belts: `AppState.journal` keeps `attempts/solved/clean/reviews` per local calendar day (sanitised on load, last 90 days, included in export/backup, deliberately not synced so two devices cannot double-count). `app.quests` derives three goals — solve 5, solve 3 without hints, clear 3 due positions — and `app.belt` maps `solvedTotal` onto White → Yellow → Orange → Green → Blue → Brown → Black (0/25/75/150/300/600/1200). Home gained a belt bar, the daily card and today's quests; Stats repeats the belt with totals and today's counters.
+- Course sharing: `openCourse` now keeps `solution_san`, and `app/src/lib/pgn.ts` rebuilds a course as PGN (chapter → `White`, exercise → `Black`, `SetUp`/`FEN` from the post-setup position, per-ply comments) so **Export PGN** in Courses round-trips through the importer. Settings gains **Import link**: a new Rust command `import_course_url` downloads an `https://` PGN with `ureq` (20 s timeout, 5 MB cap) and feeds the same `install_course` path, so hosts without CORS headers work. The action lives inside the desktop/Android branch because the browser build has no course store.
+- Speed round is now an explicit ten-position session (`speedRound()` samples the library and labels the history entry "Speed round"), instead of silently inheriting the pack label. The sidebar version tag moved to v0.3.
+- Verified in the browser: radar renders six axes from cached tags, the quiz scored a wrong pick, revealed "Rook Endgame, Exposed King" and advanced to a new position; a seeded `record` moved all three quests to 1, `belt` to White 4% with 24 to Yellow, and `restoreSnapshot` reverted both; Daily pattern started a 5-position session labelled "Daily pattern · Mixed tactics" (the sample has no x-ray position) and the card turned done only after a full solve. `courseToPgn` on the sample produced valid PGN starting from the post-setup FEN (`27... Rd8 28. Qxd8+ Bxd8 *`). `svelte-check` 0/0, `vite build` clean, `cargo check -p woodpecker` clean.
+- Remaining: iOS/macOS/Linux builds need their native hosts (documented as blocked in §7); Android on-device testing still waits for hardware.
 
 - Stockfish explanations: a wrong move is now replayed against a bundled engine. `app/src/lib/engine.ts` runs the lite single-threaded Stockfish 19 WASM build (28 KB JS + 1.8 MB WASM, no COOP/COEP) in one serialised, cached worker; `explainWrong` evaluates the position before the move and after it, normalises both to the solver's point of view and reports mate, a blunder (≥250 cp), mistake (≥120), inaccuracy (≥60) or "about as strong as the book line", with the engine's refutation in scoresheet form. The player holds a failed position for 6.5 s while the text is read (capped at 10 s if the engine stalls), offers the explanation from Settings, and never starts the worker when the toggle is off.
 - CSP gained `script-src 'wasm-unsafe-eval'` and `worker-src 'self'`. Verified both directions against the built `dist/` served with the exact header: with the directive the worker answers `bestmove e2e4`, without it the page fails with `CompileError: WebAssembly.instantiateStreaming() ... violates Content Security Policy`.

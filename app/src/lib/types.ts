@@ -10,6 +10,8 @@ export interface Puzzle {
   setup?: string;
   /** UCI moves starting with the solver's first move. */
   solution: string[];
+  /** The same line in SAN, when the source provides it (book courses). */
+  solutionSan?: string[];
   rating?: number;
   themes: string[];
   source: 'lichess' | 'book';

@@ -2,6 +2,7 @@
   import { app } from '../stores.svelte';
   import { openCourse, slug, type CourseSummary } from '../backend';
   import { formatDuration } from '../format';
+  import { courseToPgn } from '../pgn';
   import CycleHistory from '../CycleHistory.svelte';
   import type { Chapter, Course, CycleRecord } from '../types';
 
@@ -85,6 +86,23 @@
   function toggleHistory(chapter: Chapter): void {
     expanded = expanded === chapter.name ? null : chapter.name;
   }
+
+  /**
+   * Rebuild the course as one PGN so it can be shared; the chapter and exercise
+   * names survive as White/Black tags, so it imports back into the same shape.
+   */
+  function exportPgn(): void {
+    if (!course) return;
+    const pgn = courseToPgn(course);
+    const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${slug(course.name) || 'course'}.pgn`;
+    link.click();
+    URL.revokeObjectURL(url);
+    app.notify(`Exported ${course.name}`);
+  }
 </script>
 
 <section class="stack">
@@ -101,7 +119,10 @@
       </p>
     </div>
     {#if course}
-      <button class="btn ghost" onclick={close}>All courses</button>
+      <div class="row">
+        <button class="btn" onclick={exportPgn}>Export PGN</button>
+        <button class="btn ghost" onclick={close}>All courses</button>
+      </div>
     {/if}
   </header>
 

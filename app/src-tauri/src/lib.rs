@@ -436,6 +436,49 @@ fn import_course_base64(app: AppHandle, name: String, data: String) -> Result<Co
     install_course(&app, &text, &title, &name)
 }
 
+/// Download a shared PGN. The request runs in Rust, so a host without CORS
+/// headers still works; only https is accepted and the body is size-capped.
+#[tauri::command]
+fn import_course_url(
+    app: AppHandle,
+    url: String,
+    name: Option<String>,
+) -> Result<CourseSummary, String> {
+    if !url.starts_with("https://") {
+        return Err("only https:// links are supported".into());
+    }
+    let response = ureq::get(&url)
+        .timeout(Duration::from_secs(20))
+        .call()
+        .map_err(|e| format!("download failed: {e}"))?;
+    let text = response
+        .into_string()
+        .map_err(|e| format!("reading the download: {e}"))?;
+    if text.len() > 5_000_000 {
+        return Err("that PGN is larger than 5 MB".into());
+    }
+
+    let fallback = url
+        .split('?')
+        .next()
+        .unwrap_or(&url)
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(".pgn")
+        .to_string();
+    let title = name
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| {
+            if fallback.is_empty() {
+                "Imported course".into()
+            } else {
+                fallback
+            }
+        });
+    install_course(&app, &text, &title, &url)
+}
+
 #[tauri::command]
 fn open_course(path: String) -> Result<wt_course::Course, String> {
     wt_course::read_course(Path::new(&path)).map_err(|e| e.to_string())
@@ -587,6 +630,7 @@ pub fn run() {
             list_courses,
             import_course,
             import_course_base64,
+            import_course_url,
             open_course,
             delete_course,
             data_directory,

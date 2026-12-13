@@ -9,6 +9,7 @@
   import Train from './lib/screens/Train.svelte';
   import Summary from './lib/screens/Summary.svelte';
   import Courses from './lib/screens/Courses.svelte';
+  import Lab from './lib/screens/Lab.svelte';
   import Stats from './lib/screens/Stats.svelte';
   import Settings from './lib/screens/Settings.svelte';
 
@@ -22,10 +23,15 @@
     void updates.auto();
   }, 6000);
 
-  const nav: { route: Route; label: string; icon: 'home' | 'play' | 'book' | 'chart' | 'gear' }[] = [
+  const nav: {
+    route: Route;
+    label: string;
+    icon: 'home' | 'play' | 'book' | 'chart' | 'target' | 'gear';
+  }[] = [
     { route: 'home', label: 'Home', icon: 'home' },
     { route: 'train', label: 'Train', icon: 'play' },
     { route: 'courses', label: 'Courses', icon: 'book' },
+    { route: 'lab', label: 'Lab', icon: 'target' },
     { route: 'stats', label: 'Stats', icon: 'chart' },
     { route: 'settings', label: 'Settings', icon: 'gear' },
   ];
@@ -83,7 +89,7 @@
         </button>
       {/if}
       <div class="tags">
-        <span class="tag">v0.1</span>
+        <span class="tag">v0.3</span>
         <span class="tag">GPL-3.0</span>
       </div>
     </div>
@@ -98,6 +104,8 @@
       <Summary />
     {:else if app.route === 'courses'}
       <Courses />
+    {:else if app.route === 'lab'}
+      <Lab />
     {:else if app.route === 'stats'}
       <Stats />
     {:else}

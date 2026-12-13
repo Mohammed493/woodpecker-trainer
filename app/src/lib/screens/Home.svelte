@@ -2,7 +2,8 @@
   import { app, type SavedSet } from '../stores.svelte';
   import { SAMPLE_PUZZLES } from '../sample';
   import { openCourse, packThemes, puzzlesById, type PackTheme } from '../backend';
-  import { formatDuration, prettyTheme, shuffle } from '../format';
+  import { DAILY_PREFIX, dailyMotif } from '../daily';
+  import { dayKey, formatDuration, prettyTheme, shuffle } from '../format';
   import Icon from '../Icon.svelte';
   import type { Puzzle } from '../types';
 
@@ -26,6 +27,19 @@
   );
   /** Worst motifs with enough history; updates as attempts land. */
   const weakMotifs = $derived(app.weakMotifs(3));
+  const daily = $derived(dailyMotif());
+  const quests = $derived(app.quests);
+  const belt = $derived(app.belt);
+  const today = $derived(dayKey(new Date()));
+  const dailyDone = $derived(
+    app.history.some(
+      (entry) =>
+        entry.label.startsWith(DAILY_PREFIX) &&
+        dayKey(new Date(entry.at)) === today &&
+        entry.total > 0 &&
+        entry.solved === entry.total,
+    ),
+  );
   const weaknessHint = $derived.by(() => {
     if (weakMotifs.length > 0) {
       return weakMotifs.map((row) => prettyTheme(row.theme)).join(', ');
@@ -187,6 +201,60 @@
     app.startSession(items, 'pack', title);
   }
 
+  /** Ten positions from the library with the session clock running. */
+  async function speedRound(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    const fromPack = await app.sampleFromLibrary(10);
+    busy = false;
+    const items: Puzzle[] = fromPack ?? shuffle(SAMPLE_PUZZLES).slice(0, 10);
+    app.startSession(items, 'pack', 'Speed round');
+  }
+
+  /**
+   * Today's motif, sampled from the pack at the chosen band. The motif itself is
+   * deterministic for the date, so the same idea is featured on every device;
+   * the positions come from whatever pack this install has.
+   */
+  async function dailyPattern(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      const motif = dailyMotif();
+      const low = Math.min(minRating, maxRating);
+      const high = Math.max(minRating, maxRating);
+      let items = await app.sampleFiltered({
+        themes: [motif],
+        minRating: low,
+        maxRating: high,
+        count: 5,
+      });
+      if (items.length < 5) {
+        const wider = await app.sampleFiltered({
+          themes: [motif],
+          minRating: 400,
+          maxRating: 3200,
+          count: 5,
+        });
+        if (wider.length > items.length) items = wider;
+      }
+
+      let label = `${DAILY_PREFIX} · ${prettyTheme(motif)}`;
+      if (items.length === 0) {
+        const sample = SAMPLE_PUZZLES.filter((puzzle) => puzzle.themes.includes(motif));
+        items = sample.length > 0 ? shuffle(sample).slice(0, 5) : shuffle(SAMPLE_PUZZLES).slice(0, 5);
+        if (sample.length === 0) label = `${DAILY_PREFIX} · Mixed tactics`;
+      }
+      if (items.length === 0) {
+        app.notify('No positions available for today’s pattern');
+        return;
+      }
+      app.startSession(items.slice(0, 5), 'pack', label);
+    } finally {
+      busy = false;
+    }
+  }
+
   /** A mixed set drawn from the motifs this player misses most. */
   async function weaknessDrill(): Promise<void> {
     if (busy) return;
@@ -339,6 +407,59 @@
     </div>
   {/if}
 
+  <div class="card today">
+    <div class="belt-row">
+      <span class="belt" style={`--belt:${belt.color}`}>{belt.name} belt</span>
+      <div class="belt-bar" aria-hidden="true">
+        <span style={`width:${Math.round(belt.progress * 100)}%`}></span>
+      </div>
+      <span class="muted small">
+        {#if belt.next}
+          {belt.toNext} more to {belt.next.name}
+        {:else}
+          Top belt reached
+        {/if}
+      </span>
+    </div>
+
+    <div class="today-grid">
+      <div class="daily">
+        <span class="tag">{dailyDone ? 'Daily pattern · done' : 'Daily pattern'}</span>
+        <strong class="daily-motif">{prettyTheme(daily)}</strong>
+        <p class="muted small">
+          {dailyDone
+            ? 'You cleared today’s pattern. Play it again or keep the streak alive tomorrow.'
+            : 'Five positions on the idea of the day, no cycle target.'}
+        </p>
+        <button class="btn" onclick={dailyPattern} disabled={busy}>
+          {dailyDone ? 'Play again' : 'Solve 5'}
+        </button>
+      </div>
+
+      <div class="quests">
+        <div class="spread">
+          <h2 class="section">Today’s quests</h2>
+          <span class="tag">
+            {quests.filter((quest) => quest.done).length}/{quests.length}
+          </span>
+        </div>
+        {#each quests as quest (quest.id)}
+          <div class="quest" class:done={quest.done}>
+            <span class="quest-check" aria-hidden="true">{quest.done ? '✓' : ''}</span>
+            <div class="quest-text">
+              <strong>{quest.label}</strong>
+              <span class="muted small">{quest.detail}</span>
+            </div>
+            <div class="quest-meter" aria-label={`${quest.progress} of ${quest.goal}`}>
+              <span style={`width:${Math.round((quest.progress / quest.goal) * 100)}%`}></span>
+            </div>
+            <span class="muted small quest-count">{quest.progress}/{quest.goal}</span>
+          </div>
+        {/each}
+      </div>
+    </div>
+  </div>
+
   <div class="grid-cards">
     <button class="action" onclick={() => quickStart(10, 'Ten puzzles')}>
       <Icon name="play" size={20} />
@@ -352,15 +473,20 @@
       <strong>Due review</strong>
       <span class="muted">{app.dueCount} position{app.dueCount === 1 ? '' : 's'} due today</span>
     </button>
-    <button class="action" onclick={() => quickStart(5, 'Speed round')}>
+    <button class="action" onclick={speedRound} disabled={busy}>
       <Icon name="chart" size={20} />
       <strong>Speed round</strong>
-      <span class="muted">Five positions, timer on</span>
+      <span class="muted">Ten positions against the clock</span>
     </button>
     <button class="action" onclick={weaknessDrill} disabled={busy}>
       <Icon name="target" size={20} />
       <strong>Weakness drill</strong>
       <span class="muted">{weaknessHint}</span>
+    </button>
+    <button class="action" onclick={() => (app.route = 'lab')}>
+      <Icon name="target" size={20} />
+      <strong>Pattern lab</strong>
+      <span class="muted">Radar and name-the-motif quiz</span>
     </button>
   </div>
 
@@ -544,6 +670,144 @@
   .continue-title {
     margin: 8px 0 4px;
     font-size: 20px;
+  }
+
+  .today {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .belt-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .belt {
+    font-size: 12px;
+    font-weight: 650;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--belt) 50%, var(--line));
+    background: color-mix(in srgb, var(--belt) 18%, transparent);
+    color: var(--belt);
+    text-transform: capitalize;
+    white-space: nowrap;
+  }
+
+  .belt-bar {
+    flex: 1;
+    min-width: 90px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+
+  .belt-bar span {
+    display: block;
+    height: 100%;
+    background: var(--belt);
+  }
+
+  .today-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 16px;
+  }
+
+  .daily {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+  }
+
+  .daily-motif {
+    font-size: 22px;
+    text-transform: capitalize;
+  }
+
+  .daily p {
+    margin: 0 0 4px;
+  }
+
+  .quests {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .quest {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) minmax(60px, 110px) auto;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    opacity: 0.82;
+  }
+
+  .quest.done {
+    border-color: color-mix(in srgb, var(--good) 45%, var(--line));
+    opacity: 1;
+  }
+
+  .quest-check {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--good);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .quest.done .quest-check {
+    border-color: var(--good);
+    background: color-mix(in srgb, var(--good) 18%, var(--panel));
+  }
+
+  .quest-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .quest-text strong {
+    font-size: 13px;
+  }
+
+  .quest-meter {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bg-2);
+    overflow: hidden;
+  }
+
+  .quest-meter span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+
+  .quest.done .quest-meter span {
+    background: var(--good);
+  }
+
+  .quest-count {
+    font-variant-numeric: tabular-nums;
   }
 
   .action {
@@ -734,5 +998,15 @@
     padding: 1px 5px;
     border-radius: 4px;
     font-size: 12px;
+  }
+
+  @media (max-width: 560px) {
+    .quest {
+      grid-template-columns: 20px minmax(0, 1fr) auto;
+    }
+
+    .quest-meter {
+      grid-column: 2 / -1;
+    }
   }
 </style>
