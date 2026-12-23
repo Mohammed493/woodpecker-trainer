@@ -65,9 +65,23 @@ receive the return trip differently:
   `assetlinks.json` hosting is needed. If Android shows a chooser for the scheme, pick
   Woodpecker Trainer and choose "Always".
 
-If your Supabase project restricts redirect URLs with an explicit allow-list, add both
-`http://127.0.0.1:*/callback` and `woodpecker://auth-callback`. The project used for this app
-already accepts both.
+In the Supabase dashboard, open **Authentication → URL Configuration** and add **both** URLs
+to **Redirect URLs**:
+
+```text
+http://127.0.0.1:*/callback
+woodpecker://auth-callback
+```
+
+This is required for Android: Supabase checks the allow-list only after Google returns to the
+Supabase callback. If `woodpecker://auth-callback` is missing, Supabase silently falls back to
+the project's **Site URL** instead of showing an error. When the Site URL is still a desktop
+loopback URL, the phone browser ends on `http://127.0.0.1:<port>/callback` and the app never
+receives the sign-in. Add the URL above and retry; no APK rebuild is needed because the
+redirect URL is sent by the installed app at sign-in time.
+
+The **Site URL** itself can stay as-is for desktop, but setting it to a real https page (for
+example your GitHub repository or Pages site) makes a misconfigured redirect easier to spot.
 
 ### 5. Configure the build
 
@@ -141,6 +155,7 @@ The browser tab never receives the refresh token; only the app exchanges the one
 | `cannot open a loopback listener` | Desktop only, and very rare; restart the app. The app uses an OS-assigned port, so another program cannot be holding it. |
 | `redirect_uri_mismatch` from Google | The Supabase callback URI is missing from the Google OAuth client, or the project ref is wrong. |
 | Supabase says the redirect is not allowed | Include `http://127.0.0.1:*/callback` (desktop) and `woodpecker://auth-callback` (Android) in the redirect allow-list. |
+| After Google on Android the browser lands on `127.0.0.1:<port>/callback` instead of returning to the app | `woodpecker://auth-callback` is not in **Authentication → URL Configuration → Redirect URLs**, so Supabase fell back to the Site URL. Add it, click Save, and retry sign-in; no rebuild is needed. |
 | Android returns from the browser but the app stays signed out | Check that the project accepts `woodpecker://auth-callback`, that the Android APK was built after the deep-link plugin was added, and that no other app intercepts the `woodpecker` scheme. |
 | Android shows a chooser when returning from Google | Pick Woodpecker Trainer and "Always"; an older build or another app may also claim the scheme. |
 | `Google sign-in timed out` | The browser never returned to the app. Press Cancel and try again; on Android make sure Chrome is allowed to open apps from links. |
