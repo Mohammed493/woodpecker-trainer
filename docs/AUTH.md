@@ -49,14 +49,25 @@ its own row.
 3. In Supabase, open **Authentication → Providers → Google**, enable it, and paste the
    Google client ID and client secret.
 
-### 4. Loopback redirect
+### 4. Redirect URLs
 
-Nothing to configure. At sign-in the desktop app binds a free port on `127.0.0.1` and passes
-`http://127.0.0.1:<port>/callback` to Supabase, which accepts loopback redirects on any port
-(RFC 8252). The listener closes as soon as the browser returns, so it cannot collide with
-AnkiConnect or any other program that uses a fixed port such as 8765.
+Both apps use the system browser for Google and exchange the PKCE code in the app, but they
+receive the return trip differently:
 
-If you later maintain an explicit redirect allow-list, add `http://127.0.0.1:*/callback`.
+- **Desktop:** binds a free port on `127.0.0.1` and passes
+  `http://127.0.0.1:<port>/callback` to Supabase, which accepts loopback redirects on any
+  port (RFC 8252). The listener closes as soon as the browser returns, so it cannot collide
+  with AnkiConnect or any other program that uses a fixed port such as 8765.
+- **Android:** passes the custom scheme `woodpecker://auth-callback`. The app declares it in
+  `app/src-tauri/tauri.conf.json` (`plugins.deep-link.mobile`), and the
+  `tauri-plugin-deep-link` build script adds the matching `VIEW`/`BROWSABLE` intent filter to
+  the generated Android manifest on every Android build. It is not an https App Link, so no
+  `assetlinks.json` hosting is needed. If Android shows a chooser for the scheme, pick
+  Woodpecker Trainer and choose "Always".
+
+If your Supabase project restricts redirect URLs with an explicit allow-list, add both
+`http://127.0.0.1:*/callback` and `woodpecker://auth-callback`. The project used for this app
+already accepts both.
 
 ### 5. Configure the build
 
@@ -80,13 +91,23 @@ data. This app never needs the database password.
 
 ```bash
 cd app
-npx tauri build
+npx tauri build                                  # desktop
+powershell -File ../scripts/build-android.ps1    # debug Android APK
+powershell -File ../scripts/build-android.ps1 -Release   # signed release APK
 ```
 
-The sign-in button stays hidden/disabled in a plain browser build and on Android for now;
-the flow uses the desktop app's loopback listener and the system browser.
+The Supabase URL and anon key are compiled in at build time, so rebuild after changing
+`app/.env.local`. Sign-in is enabled in the desktop app and the Android app. A plain browser
+or PWA build has no Tauri shell, so the Account card there explains that sign-in is available
+in the desktop and Android apps; training in the browser stays local. The Rust deep-link
+plugin requires Rust 1.94 or newer.
+
+If you regenerate the Android project with `npx tauri android init`, the intent filter is
+recreated by the next Android build; there is no manual manifest edit to preserve.
 
 ## How sign-in works
+
+**Desktop**
 
 1. The app binds a free loopback port on `127.0.0.1` (for example `127.0.0.1:53187`).
 2. Supabase returns a PKCE authorization URL; the app opens it in the system browser.
@@ -95,14 +116,34 @@ the flow uses the desktop app's loopback listener and the system browser.
    PKCE verifier kept in the app.
 5. The session is persisted in the app's local storage and refreshed automatically.
 
+**Android**
+
+1. Supabase returns a PKCE authorization URL with redirect
+   `woodpecker://auth-callback`; the app opens it with `@tauri-apps/plugin-opener` in the
+   system browser (Chrome or the default browser).
+2. Google authenticates the user; Supabase redirects back to
+   `woodpecker://auth-callback?code=…`.
+3. Android matches the app's `woodpecker` / `auth-callback` intent filter and delivers the URL
+   to the running app (`onNewIntent`). `tauri-plugin-deep-link` forwards it to the web layer,
+   which exchanges the code for a session using the PKCE verifier in local storage.
+4. If Android killed the app while the browser was open, launching from the redirect reloads
+   the app with the callback URL; the app still exchanges the code with the persisted
+   verifier, so cold returns work too.
+5. The session is persisted in the app's local storage and refreshed automatically. Sync then
+   merges local and remote progress as on desktop.
+
 The browser tab never receives the refresh token; only the app exchanges the one-time code.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `cannot open a loopback listener` | Very rare; restart the app. The app uses an OS-assigned port, so another program cannot be holding it. |
+| `cannot open a loopback listener` | Desktop only, and very rare; restart the app. The app uses an OS-assigned port, so another program cannot be holding it. |
 | `redirect_uri_mismatch` from Google | The Supabase callback URI is missing from the Google OAuth client, or the project ref is wrong. |
-| Supabase says the redirect is not allowed | Only if you added an explicit allow-list: include `http://127.0.0.1:*/callback`. |
+| Supabase says the redirect is not allowed | Include `http://127.0.0.1:*/callback` (desktop) and `woodpecker://auth-callback` (Android) in the redirect allow-list. |
+| Android returns from the browser but the app stays signed out | Check that the project accepts `woodpecker://auth-callback`, that the Android APK was built after the deep-link plugin was added, and that no other app intercepts the `woodpecker` scheme. |
+| Android shows a chooser when returning from Google | Pick Woodpecker Trainer and "Always"; an older build or another app may also claim the scheme. |
+| `Google sign-in timed out` | The browser never returned to the app. Press Cancel and try again; on Android make sure Chrome is allowed to open apps from links. |
+| Sign-in fails with an invalid flow state / PKCE error | Start sign-in again from Settings. The one-time code was already used or its verifier was cleared (for example by clearing app storage). |
 | Button says the build is not configured | `app/.env.local` is missing, or the app was built before the values were added. Rebuild. |
-| `Cannot reach Supabase` | Network/firewall issue; the desktop app's CSP already allows `https://*.supabase.co`. |
+| `Cannot reach Supabase` | Network/firewall issue; the app's CSP already allows `https://*.supabase.co`. |

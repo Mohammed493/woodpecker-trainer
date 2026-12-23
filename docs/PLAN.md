@@ -257,7 +257,7 @@ Parsed from the PGN into chapters + items, stored in the user DB and optionally 
 - Stockfish hints ("why was my move wrong") — **shipped**; alternative-move acceptance is
   deliberately omitted because Woodpecker cycles score exact recall (the explanation carries
   that nuance)
-- Cloud sync / accounts (optional server) — **shipped**
+- Cloud sync / accounts (optional server) – **shipped** (desktop and Android; plain browser builds stay local)
 - Any-PGN course sharing, course marketplace-style import — **shipped** (PGN export + https link)
 - iOS build, macOS/Linux installers — **blocked**: iOS needs macOS + Xcode, macOS needs a Mac
   and Linux needs a Linux toolchain/CI; no code change is required beyond the existing Tauri
@@ -364,6 +364,12 @@ PWA with sqlite-wasm/OPFS, pack downloads, offline caching, Pattern Lab, perform
 ---
 
 ## 13. Implementation log
+
+**2026-12-23**
+
+- Android **Google sign-in and sync**: the phone app now opens the system browser for Google, returns through the custom-scheme deep link `woodpecker://auth-callback`, and exchanges the PKCE code in-app with the same `AuthState`/`SyncBlob` merge as desktop. Added `tauri-plugin-deep-link` 2.6.3 and `@tauri-apps/plugin-deep-link`, with the mobile deep-link config in `tauri.conf.json` (so the plugin's build script adds the `VIEW`/`BROWSABLE` intent filter for `woodpecker` / `auth-callback` automatically) and `deep-link:default` in `capabilities/mobile.json`. `AuthState` waits for the deep link while the browser is open, deduplicates callbacks with `sessionStorage`, and handles cold returns where Android relaunched the app via `getCurrent()` after the PKCE verifier persisted in local storage. The Account card now shows the Google button on Android and an app-only note in plain browsers, and the sidebar account chip is hidden in browsers. Desktop keeps its loopback listener; sync triggers (sign-in, launch, Settings → Sync now, after a session), merge rules and device-local exclusions (journal, board settings, packs/courses, active session) are unchanged. The deep-link plugin requires Rust 1.94, so `app/src-tauri/Cargo.toml` now declares `rust-version = "1.94"` (toolchain here is 1.100).
+- Verified: `svelte-check` 0/0, `vite build` clean, `cargo check -p woodpecker` clean, `cargo test -p woodpecker` 6 passed + 1 ignored. The Supabase `/auth/v1/authorize` endpoint answers 302 to Google for both `redirect_to=woodpecker://auth-callback` and the loopback URL, so the existing project accepts the Android redirect. Rebuilt the signed arm64 release APK: 11.0 MiB (11,554,171 bytes), SHA-256 `2073B9F1A15C129C80CEF938C94EC2B080FC1277DA17B6D1021CC3BC9D318ABE`, `versionCode 3000` / `versionName 0.3.0`, v3 signature, and `aapt2` shows the `<data android:scheme="woodpecker" />` + `<data android:host="auth-callback" />` intent filter in the packaged manifest.
+- Remaining: on-device verification is still blocked by the lack of a phone or emulator (Chrome → app return, cold-start return, touch flow); the local APK stays at 0.3.0/3000, so distributing it needs the next version bump and GitHub release.
 
 **2026-12-09**
 

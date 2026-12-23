@@ -228,7 +228,7 @@
     <div class="spread">
       <h2 class="section">Account</h2>
       <span class="tag">
-        {auth.signedIn ? 'Google' : auth.desktopOnly ? 'Optional' : 'Desktop only'}
+        {auth.signedIn ? 'Google' : auth.available ? 'Optional' : 'App only'}
       </span>
     </div>
 
@@ -277,9 +277,13 @@
         Sign in with Google to keep progress in sync across devices. Training works fully offline
         without an account.
       </p>
-      {#if auth.desktopOnly}
+      {#if auth.available}
         {#if auth.waiting}
-          <p class="muted small">Waiting for Google in your browser…</p>
+          <p class="muted small">
+            {auth.mobile
+              ? 'Waiting for Google in your browser. Come back to the app after choosing an account…'
+              : 'Waiting for Google in your browser…'}
+          </p>
           <div class="row">
             <button class="btn ghost" onclick={() => auth.cancelSignIn()}>Cancel</button>
           </div>
@@ -292,7 +296,8 @@
         {/if}
       {:else}
         <p class="muted small">
-          Sign-in and sync are available in the desktop app. Training on this device stays local.
+          Sign-in and sync are available in the desktop and Android apps. Training in this browser
+          stays local.
         </p>
       {/if}
       {#if auth.error}

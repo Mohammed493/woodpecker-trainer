@@ -54,6 +54,29 @@ adb install -r dist/android/woodpecker-trainer-<version>-aarch64-release.apk
 Or copy the APK to the phone and open it (allow "install unknown apps" for the file
 manager).
 
+## Google sign-in and sync
+
+Android uses the same Google/Supabase account and sync code as desktop, but returns from the
+system browser through a custom-scheme deep link instead of the desktop's loopback listener.
+
+- Redirect URL: `woodpecker://auth-callback`
+- Declared in `app/src-tauri/tauri.conf.json` under `plugins.deep-link.mobile`; the
+  `tauri-plugin-deep-link` build script writes the `VIEW` / `BROWSABLE` intent filter into
+  `gen/android/app/src/main/AndroidManifest.xml` on each Android build. The generated manifest
+  is gitignored, so rebuilding after `tauri android init` restores the filter automatically.
+- The app's WebView keeps the PKCE verifier in local storage, and the callback is exchanged
+  in the app. Warm returns arrive through `onNewIntent`; if Android killed the app while the
+  browser was open, the cold-start callback is read with `getCurrent()`.
+- The mobile capability includes `deep-link:default`; `opener:default` (from
+  `capabilities/default.json`) opens the system browser.
+- The Supabase project accepts both `woodpecker://auth-callback` and the desktop loopback
+  redirect; if you restrict redirect URLs in the dashboard, add this one.
+- `app/.env.local` must be present when building, because the Supabase URL and anon key are
+  compiled in. No app version bump is required to build a local APK, but a new GitHub release
+  (with a new `versionCode`) is needed for installed phones to receive it in-app.
+
+See [`docs/AUTH.md`](AUTH.md) for the full sign-in and sync documentation.
+
 ## In-app updates
 
 The first install is manual. After that, **Settings → Updates → Check for updates** reads the

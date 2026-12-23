@@ -12,6 +12,10 @@ const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 const TABLE = 'progress';
 const STAMP_KEY = 'wt.sync.v1';
+/** Custom-scheme redirect registered by the Android build (see docs/AUTH.md). */
+const MOBILE_REDIRECT = 'woodpecker://auth-callback';
+const MOBILE_TIMEOUT_MS = 5 * 60 * 1000;
+const HANDLED_CALLBACK_KEY = 'wt.oauth.handled';
 
 /** Everything that follows the account across devices. Board settings stay local. */
 export interface SyncBlob {
@@ -50,6 +54,22 @@ function writeStamp(stamp: SyncStamp): void {
     localStorage.setItem(STAMP_KEY, JSON.stringify(stamp));
   } catch {
     // A full localStorage must not break sync.
+  }
+}
+
+function readHandledCallback(): string | null {
+  try {
+    return sessionStorage.getItem(HANDLED_CALLBACK_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeHandledCallback(url: string): void {
+  try {
+    sessionStorage.setItem(HANDLED_CALLBACK_KEY, url);
+  } catch {
+    // Losing the dedupe marker only means a stale callback could be retried.
   }
 }
 
@@ -145,7 +165,7 @@ function friendlyError(error: unknown): string {
     message = String(error);
   }
 
-  if (/cancel/i.test(message)) return 'Sign-in cancelled';
+  if (/cancel|access_denied/i.test(message)) return 'Sign-in cancelled';
   if (/failed to fetch|load failed|network ?error|err_(internet|name|connection|timed)/i.test(message)) {
     return 'Cannot reach Supabase. Check your connection and try again.';
   }
@@ -166,7 +186,9 @@ export class AuthState {
       : null;
 
   readonly configured = this.client !== null;
-  readonly desktopOnly = isTauri && !isAndroid;
+  /** Sign-in needs the Tauri shell: loopback on desktop, a deep link on Android. */
+  readonly available = isTauri;
+  readonly mobile = isTauri && isAndroid;
 
   session = $state<Session | null>(null);
   busy = $state(false);
@@ -179,6 +201,11 @@ export class AuthState {
   private started = false;
   private pendingSync: Promise<void> | null = null;
   private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingCallback: {
+    resolve: (url: string) => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
 
   get user(): User | null {
     return this.session?.user ?? null;
@@ -217,6 +244,8 @@ export class AuthState {
     const stamp = readStamp();
     this.lastSyncedAt = stamp?.at ?? null;
 
+    if (this.mobile) void this.initMobileDeepLinks();
+
     const client = this.client;
     if (!client) return;
 
@@ -225,8 +254,10 @@ export class AuthState {
     });
 
     void client.auth.getSession().then(({ data }) => {
-      this.session = data.session;
-      if (data.session) void this.syncProgress({ silent: true });
+      if (data.session) {
+        this.session = data.session;
+        void this.syncProgress({ silent: true });
+      }
     });
   }
 
@@ -236,8 +267,8 @@ export class AuthState {
       this.error = 'Supabase is not configured in this build.';
       return;
     }
-    if (!this.desktopOnly) {
-      this.error = 'Google sign-in is available in the desktop app.';
+    if (!this.available) {
+      this.error = 'Google sign-in is available in the desktop and Android apps.';
       return;
     }
     if (this.busy) return;
@@ -246,8 +277,9 @@ export class AuthState {
     this.waiting = true;
     this.error = null;
     try {
-      const port = await oauthBegin();
-      const redirectTo = `http://127.0.0.1:${port}/callback`;
+      const redirectTo = this.mobile
+        ? MOBILE_REDIRECT
+        : `http://127.0.0.1:${await oauthBegin()}/callback`;
       const { data, error } = await client.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -259,27 +291,17 @@ export class AuthState {
       if (error) throw error;
       if (!data.url) throw new Error('Supabase did not return a sign-in URL.');
 
-      const callback = oauthWait();
+      const callback = this.mobile ? this.waitForMobileCallback() : oauthWait();
       void callback.catch(() => {});
       const { openUrl } = await import('@tauri-apps/plugin-opener');
       await openUrl(data.url);
 
-      const target = await callback;
-      const params = new URL(target, redirectTo).searchParams;
-      const oauthError = params.get('error_description') ?? params.get('error');
-      if (oauthError) throw new Error(oauthError);
-      const code = params.get('code');
-      if (!code) throw new Error('The sign-in callback did not include a code.');
-
-      const exchanged = await client.auth.exchangeCodeForSession(code);
-      if (exchanged.error) throw exchanged.error;
-      this.session = exchanged.data.session;
-      app.notify('Signed in');
-      await this.syncProgress();
+      await this.completeRedirect(await callback);
     } catch (error) {
       console.error('[auth] sign-in failed', error);
       this.error = friendlyError(error);
-      await oauthCancel().catch(() => {});
+      if (this.mobile) this.clearPendingCallback();
+      else await oauthCancel().catch(() => {});
     } finally {
       this.busy = false;
       this.waiting = false;
@@ -287,7 +309,98 @@ export class AuthState {
   }
 
   cancelSignIn(): void {
+    if (this.mobile) {
+      this.clearPendingCallback();
+      return;
+    }
     void oauthCancel().catch(() => {});
+  }
+
+  private async initMobileDeepLinks(): Promise<void> {
+    try {
+      const { getCurrent, onOpenUrl } = await import('@tauri-apps/plugin-deep-link');
+      await onOpenUrl((urls) => {
+        for (const url of urls) {
+          if (typeof url === 'string') this.handleCallbackUrl(url);
+        }
+      });
+      const current = await getCurrent();
+      for (const url of current ?? []) this.handleCallbackUrl(url);
+    } catch (error) {
+      console.warn('[auth] deep links are unavailable', error);
+    }
+  }
+
+  private handleCallbackUrl(url: string): void {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== 'woodpecker:' || parsed.hostname !== 'auth-callback') return;
+    if (this.signedIn || readHandledCallback() === url) return;
+    writeHandledCallback(url);
+
+    const pending = this.pendingCallback;
+    if (pending) {
+      this.pendingCallback = null;
+      clearTimeout(pending.timer);
+      pending.resolve(url);
+      return;
+    }
+    // Cold start: the system closed the app while Google was open, then relaunched it
+    // with the callback URL. The PKCE verifier is still in storage, so finish here.
+    void this.finishMobileSignIn(url);
+  }
+
+  private async finishMobileSignIn(url: string): Promise<void> {
+    if (!this.client || this.busy) return;
+    this.busy = true;
+    this.error = null;
+    try {
+      await this.completeRedirect(url);
+    } catch (error) {
+      console.error('[auth] sign-in failed', error);
+      this.error = friendlyError(error);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async completeRedirect(target: string): Promise<void> {
+    const client = this.client;
+    if (!client) throw new Error('Supabase is not configured in this build.');
+    const params = new URL(target).searchParams;
+    const oauthError = params.get('error_description') ?? params.get('error');
+    if (oauthError) throw new Error(oauthError);
+    const code = params.get('code');
+    if (!code) throw new Error('The sign-in callback did not include a code.');
+
+    const exchanged = await client.auth.exchangeCodeForSession(code);
+    if (exchanged.error) throw exchanged.error;
+    this.session = exchanged.data.session;
+    app.notify('Signed in');
+    await this.syncProgress();
+  }
+
+  private waitForMobileCallback(): Promise<string> {
+    this.clearPendingCallback();
+    return new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pendingCallback?.timer === timer) this.pendingCallback = null;
+        reject(new Error('Google sign-in timed out'));
+      }, MOBILE_TIMEOUT_MS);
+      this.pendingCallback = { resolve, reject, timer };
+    });
+  }
+
+  private clearPendingCallback(): void {
+    const pending = this.pendingCallback;
+    if (!pending) return;
+    this.pendingCallback = null;
+    clearTimeout(pending.timer);
+    pending.reject(new Error('cancelled'));
   }
 
   async signOut(): Promise<void> {

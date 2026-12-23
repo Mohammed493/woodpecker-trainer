@@ -613,7 +613,8 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(OAuthState::default())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init());
 
     // The updater and process plugins are desktop-only; Android ships new APKs instead.
     #[cfg(desktop)]

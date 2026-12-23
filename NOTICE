@@ -25,7 +25,8 @@ Licence: GPL-3.0. Bundled unmodified in `app/public/engine/`; the licence text i
 ## Desktop and mobile shell
 
 - **Tauri** 2 — MIT or Apache-2.0.
-- **tauri-plugin-upload**, **tauri-plugin-android-installer** — MIT or
+- **tauri-plugin-upload**, **tauri-plugin-android-installer**,
+  **tauri-plugin-deep-link** (`@tauri-apps/plugin-deep-link`) — MIT or
   Apache-2.0.
 - **rusqlite** — MIT.
 

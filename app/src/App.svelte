@@ -69,7 +69,7 @@
     </nav>
 
     <div class="side-foot">
-      {#if auth.configured}
+      {#if auth.configured && auth.available}
         <button
           class="account"
           onclick={() => go('settings')}

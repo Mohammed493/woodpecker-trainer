@@ -21,7 +21,8 @@ The Woodpecker Method works by re-solving the same set faster each cycle until t
 - a daily pattern, three daily quests and a belt ladder that turn a long grind into short sessions
 - after a wrong move, the bundled Stockfish explains what it allowed and what was stronger
 - import any PGN book as a course, and export a course as PGN to share it (or import a shared link)
-- works offline; no account, no tracking
+- works offline out of the box; optional Google sign-in syncs progress across desktop and Android
+  (no tracking)
 
 ## Targets
 
@@ -47,7 +48,8 @@ docs/             plan, schema, design notes
 
 ## Development
 
-Requires Rust (MSVC toolchain), Node.js LTS and, on Windows, the Visual Studio C++ build tools.
+Requires Rust 1.94+ (MSVC toolchain), Node.js LTS and, on Windows, the Visual Studio C++ build
+tools.
 
 ```bash
 cd app
@@ -87,7 +89,8 @@ Packs and courses are then installed from **Settings → Data** inside the app.
 Sign-in is optional; the trainer works fully offline. To enable it, create a Supabase
 project, run the SQL in `supabase/migrations/`, enable the Google provider and copy
 `app/.env.example` to `app/.env.local` with your project URL and anon public key. Full
-steps, including the desktop loopback redirect: [`docs/AUTH.md`](docs/AUTH.md).
+steps, including the desktop loopback redirect and the Android `woodpecker://auth-callback`
+deep-link redirect: [`docs/AUTH.md`](docs/AUTH.md).
 
 ```bash
 cp app/.env.example app/.env.local   # then fill in the two values
@@ -116,9 +119,10 @@ saved sets, PGN course import and PGN export for sharing (plus import from an ht
 chessground trainer with key-move and full-line modes, Woodpecker cycles with targets and
 history, pause/resume for any session, spaced review, stats with a motif breakdown, Pattern Lab
 (motif radar and name-the-motif quiz), a date-seeded daily pattern, daily quests and a belt
-ladder, progress export/import, rolling local backups, optional Google sign-in with Supabase sync,
-a Tauri desktop shell, signed Windows installers that self-update from GitHub Releases, a signed
-arm64 Android APK that updates in-app, and a bundled Stockfish that explains rejected moves.
+ladder, progress export/import, rolling local backups, optional Google sign-in with Supabase sync
+on desktop and Android, a Tauri desktop shell, signed Windows installers that self-update from
+GitHub Releases, a signed arm64 Android APK that updates in-app, and a bundled Stockfish that
+explains rejected moves.
 Remaining for v2: iOS, macOS and Linux builds, which need their native build hosts. The PWA data
 path is still outstanding.
 

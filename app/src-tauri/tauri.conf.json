@@ -42,6 +42,14 @@
     "copyright": "GPL-3.0-or-later"
   },
   "plugins": {
+    "deep-link": {
+      "mobile": [
+        {
+          "scheme": ["woodpecker"],
+          "host": "auth-callback"
+        }
+      ]
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwRDAxNTBEMDk3RjM3NUIKUldSYk4zOEpEUlhRZ0hBT0ZnMmd0eW5LS0VybUVnczNGRmV4cXF2dDlzNmNsL2plWGN1OFhSYm4K",
       "endpoints": [
