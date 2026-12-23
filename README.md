@@ -21,8 +21,8 @@ The Woodpecker Method works by re-solving the same set faster each cycle until t
 - a daily pattern, three daily quests and a belt ladder that turn a long grind into short sessions
 - after a wrong move, the bundled Stockfish explains what it allowed and what was stronger
 - import any PGN book as a course, and export a course as PGN to share it (or import a shared link)
-- works offline out of the box; optional Google sign-in syncs progress across desktop and Android
-  (no tracking)
+- works offline out of the box; optional Google sign-in syncs courses and training progress
+  across desktop and Android (no tracking)
 
 ## Targets
 

@@ -271,6 +271,7 @@ class AppState {
 
   // Persisted lazily; the store is created once at startup.
   loaded = false;
+  private librarySeq = 0;
 
   load(): void {
     if (this.loaded || typeof localStorage === 'undefined') return;
@@ -880,15 +881,19 @@ class AppState {
 
   /** Reload packs and courses from the desktop shell (no-op in a plain browser). */
   async loadLibrary(): Promise<void> {
+    const seq = ++this.librarySeq;
     this.libraryBusy = true;
     this.libraryError = null;
     try {
-      this.packs = await listPacks();
-      this.courses = await listCourses();
+      const [packs, courses] = await Promise.all([listPacks(), listCourses()]);
+      // A sync may finish installing courses while an earlier load is in flight.
+      if (seq !== this.librarySeq) return;
+      this.packs = packs;
+      this.courses = courses;
     } catch (error) {
-      this.libraryError = String(error);
+      if (seq === this.librarySeq) this.libraryError = String(error);
     } finally {
-      this.libraryBusy = false;
+      if (seq === this.librarySeq) this.libraryBusy = false;
     }
   }
 

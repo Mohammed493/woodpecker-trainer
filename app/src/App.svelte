@@ -89,7 +89,7 @@
         </button>
       {/if}
       <div class="tags">
-        <span class="tag">v0.4</span>
+        <span class="tag">v0.5</span>
         <span class="tag">GPL-3.0</span>
       </div>
     </div>

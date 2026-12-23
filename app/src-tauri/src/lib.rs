@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use wt_pack::query::{self, PuzzleFilter};
 
@@ -55,6 +55,47 @@ struct CourseSummary {
     exercises: usize,
     chapters: usize,
     bytes: u64,
+}
+
+/// A course plus the timestamp used to pick the newer copy during cloud sync.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncCourse {
+    course: wt_course::Course,
+    modified_at: u64,
+}
+
+fn modified_ms(path: &Path) -> u64 {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn set_modified_ms(path: &Path, modified_at: u64) -> Result<(), String> {
+    if modified_at == 0 {
+        return Ok(());
+    }
+    let time = UNIX_EPOCH + Duration::from_millis(modified_at);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    file.set_modified(time).map_err(|e| e.to_string())
+}
+
+fn course_file_name(title: &str) -> Result<String, String> {
+    let safe: String = title
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '-' })
+        .collect();
+    let safe = safe.trim();
+    if safe.is_empty() {
+        return Err("course name is empty".into());
+    }
+    Ok(format!("{safe}.wcourse"))
 }
 
 fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -413,13 +454,67 @@ fn install_course(
         return Err("no trainable positions found in that PGN".into());
     }
 
-    let safe: String = title
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '-' })
-        .collect();
-    let target = courses_dir(app)?.join(format!("{}.wcourse", safe.trim()));
+    let target = courses_dir(app)?.join(course_file_name(title)?);
     wt_course::write_course(&target, &report.course).map_err(|e| e.to_string())?;
     summarize_course(&target).ok_or_else(|| "could not read the imported course".into())
+}
+
+fn export_courses_from(dir: &Path) -> Result<Vec<SyncCourse>, String> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("wcourse") {
+            continue;
+        }
+        let Ok(course) = wt_course::read_course(&path) else {
+            continue;
+        };
+        out.push(SyncCourse {
+            modified_at: modified_ms(&path),
+            course,
+        });
+    }
+    out.sort_by(|a, b| a.course.name.cmp(&b.course.name));
+    Ok(out)
+}
+
+fn import_courses_into(dir: &Path, courses: Vec<SyncCourse>) -> Result<usize, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut installed = 0;
+    for incoming in courses {
+        if incoming.course.exercise_count() == 0 {
+            continue;
+        }
+        let target = dir.join(course_file_name(&incoming.course.name)?);
+        if target.exists() {
+            if incoming.modified_at < modified_ms(&target) {
+                continue;
+            }
+            if let Ok(existing) = wt_course::read_course(&target) {
+                if existing == incoming.course {
+                    let _ = set_modified_ms(&target, incoming.modified_at);
+                    continue;
+                }
+            }
+        }
+        wt_course::write_course(&target, &incoming.course).map_err(|e| e.to_string())?;
+        set_modified_ms(&target, incoming.modified_at)?;
+        installed += 1;
+    }
+    Ok(installed)
+}
+
+/// Every locally installed course, for the private cloud sync row.
+#[tauri::command]
+fn export_courses(app: AppHandle) -> Result<Vec<SyncCourse>, String> {
+    export_courses_from(&courses_dir(&app)?)
+}
+
+/// Install courses pulled from the private cloud sync row. Existing files are only
+/// replaced when the incoming copy is newer, or when the local file is missing.
+#[tauri::command]
+fn import_courses(app: AppHandle, courses: Vec<SyncCourse>) -> Result<usize, String> {
+    import_courses_into(&courses_dir(&app)?, courses)
 }
 
 #[tauri::command]
@@ -644,6 +739,8 @@ pub fn run() {
             import_course_url,
             open_course,
             delete_course,
+            export_courses,
+            import_courses,
             data_directory,
             oauth_begin,
             oauth_wait,
@@ -761,5 +858,68 @@ mod import_url_tests {
         )
         .unwrap();
         assert!(text.contains("[Event \"Link import test\"]"));
+    }
+}
+
+#[cfg(test)]
+mod course_sync_tests {
+    use super::*;
+
+    const PGN: &str = r#"[Event "?"]
+[White "4) Easy Exercises"]
+[Black "Exercise 1"]
+[SetUp "1"]
+[FEN "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1"]
+[PlyCount "1"]
+
+{1. Test Player - Other Player, Testville 2024} 1. Re8# {✔ Back rank.} *
+"#;
+
+    fn sample(timestamp: u64) -> SyncCourse {
+        SyncCourse {
+            course: wt_course::parse_course(PGN, "Test Course", "test.pgn").course,
+            modified_at: timestamp,
+        }
+    }
+
+    fn temp_dir() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "wt-course-sync-{}-{}",
+            std::process::id(),
+            now_ms()
+        ))
+    }
+
+    #[test]
+    fn round_trips_a_synced_course_and_preserves_its_timestamp() {
+        let dir = temp_dir();
+        assert_eq!(import_courses_into(&dir, vec![sample(1_700_000_000_000)]).unwrap(), 1);
+        let exported = export_courses_from(&dir).unwrap();
+        assert_eq!(exported.len(), 1);
+        assert_eq!(exported[0].modified_at, 1_700_000_000_000);
+        assert_eq!(exported[0].course.name, "Test Course");
+
+        // Installing the same copy again is a no-op.
+        assert_eq!(import_courses_into(&dir, exported).unwrap(), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn newer_wins_and_older_is_ignored() {
+        let dir = temp_dir();
+        assert_eq!(import_courses_into(&dir, vec![sample(2_000)]).unwrap(), 1);
+        let mut newer = sample(3_000);
+        newer.course.name = "Test Course".into();
+        newer.course.source = "newer.pgn".into();
+        assert_eq!(import_courses_into(&dir, vec![newer]).unwrap(), 1);
+        let exported = export_courses_from(&dir).unwrap();
+        assert_eq!(exported[0].course.source, "newer.pgn");
+        assert_eq!(exported[0].modified_at, 3_000);
+
+        let mut older = sample(1_000);
+        older.course.source = "older.pgn".into();
+        assert_eq!(import_courses_into(&dir, vec![older]).unwrap(), 0);
+        assert_eq!(export_courses_from(&dir).unwrap()[0].course.source, "newer.pgn");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

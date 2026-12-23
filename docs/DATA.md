@@ -250,3 +250,15 @@ training item, so a pack upgrade cannot corrupt progress.
   the belt is derived from the synced `solvedTotal`.
 - Restore replaces local state and calls `save()`; the next sync merges the restored state with
   the account snapshot.
+
+## 7. Cloud sync of courses
+
+Imported courses are stored on disk as `.wcourse` SQLite files and are included in the optional
+private Supabase snapshot (`public.progress.data.courses`) so a signed-in phone gets the same
+Woodpecker chapters, exercises, comments and preamble as the desktop app. Each entry carries
+the parsed course (`name`, `source`, chapters and items) plus `modifiedAt`, the course file's
+modification time. Sync matches courses by lower-cased title and keeps the newer timestamp;
+installing a remote course writes a `.wcourse` file and restores that timestamp so two devices
+converge without re-uploading unchanged files. No schema migration is needed because courses
+live inside the existing JSONB `data` column. Installed Lichess packs remain device-local:
+they are large third-party databases and are never uploaded.

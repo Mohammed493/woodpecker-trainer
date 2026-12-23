@@ -40,6 +40,7 @@
       const result = await run();
       app.notify(installed(result));
       await app.loadLibrary();
+      auth.scheduleSync();
     } catch (error) {
       app.libraryError = String(error);
       app.notify(failure);
@@ -140,6 +141,7 @@
       app.notify(`Imported ${summary.name}`);
       courseUrl = '';
       await app.loadLibrary();
+      auth.scheduleSync();
     } catch (error) {
       app.libraryError = String(error);
       app.notify('Could not import that link');
@@ -253,13 +255,14 @@
       </div>
       <p class="muted small">
         {#if auth.syncing}
-          Syncing progress…
+          Syncing courses and progress…
         {:else if auth.lastSyncedAt}
           Last synced {new Date(auth.lastSyncedAt).toLocaleString()}
         {:else}
           Not synced yet
         {/if}
-        · Progress, cycles, saved sets and streaks sync. Board settings stay on this device.
+        · Courses, progress, cycles, saved sets and streaks sync. Board settings and the open
+        session stay on this device.
       </p>
       {#if auth.syncError}
         <p class="error small">{auth.syncError}</p>
@@ -274,8 +277,8 @@
       </div>
     {:else}
       <p class="muted">
-        Sign in with Google to keep progress in sync across devices. Training works fully offline
-        without an account.
+        Sign in with Google to keep courses and training progress in sync across devices. Training
+        works fully offline without an account.
       </p>
       {#if auth.available}
         {#if auth.waiting}

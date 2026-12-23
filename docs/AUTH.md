@@ -11,9 +11,18 @@ snapshot row per account.
 | Synced | Stays on the device |
 |---|---|
 | Puzzle progress (attempts, due dates, streaks) | Board coordinates, animation, sounds |
-| Session history | Installed packs and courses |
-| Woodpecker cycle records | Current unfinished session |
-| Saved drill sets | App version |
+| Session history | Installed Lichess puzzle packs |
+| Woodpecker cycle records | Current unfinished and paused sessions |
+| Saved drill sets | Journal / daily quest counters |
+| Streak days | App version, settings |
+| Imported courses (positions, lines, comments) | |
+
+Courses are serialized into the same private `progress` row as the rest of the snapshot, so a
+device that signs in gets the imported Woodpecker PGN, its chapters, exercise comments and
+preamble, and the synced cycle records line up with their chapters again. Signing out does not
+remove already-installed courses; they stay on the device like any other local course. Nothing
+is uploaded unless you sign in, and row-level security keeps the row visible only to its
+owner.
 
 The client merges before writing:
 
@@ -22,9 +31,13 @@ The client merges before writing:
 - Cycles: union by `setKey + number`, newest completion wins.
 - Saved sets: union by id, local wins a tie.
 - Streak days: union.
+- Courses: matched by title; the copy with the newer file timestamp wins, ties keep local.
+  Installing a remote course preserves its timestamp so devices converge instead of
+  re-uploading each other's files.
 
 This avoids double-counting attempts while keeping work from both devices. Sync runs on
-sign-in, from **Settings → Account → Sync now**, and in the background after a session ends.
+sign-in, on launch, from **Settings → Account → Sync now**, after a course import, and in the
+background after a session ends.
 
 ## Supabase setup
 
@@ -154,6 +167,7 @@ The browser tab never receives the refresh token; only the app exchanges the one
 |---|---|
 | `cannot open a loopback listener` | Desktop only, and very rare; restart the app. The app uses an OS-assigned port, so another program cannot be holding it. |
 | `redirect_uri_mismatch` from Google | The Supabase callback URI is missing from the Google OAuth client, or the project ref is wrong. |
+| Signed in on Android, progress synced, but Courses is empty | The desktop app must also be on 0.5.0 or newer at least once so it uploads the imported courses into the account row; then press **Sync now** on the phone. Older 0.4.0 clients did not include courses in the snapshot and overwrite the row without them. |
 | Supabase says the redirect is not allowed | Include `http://127.0.0.1:*/callback` (desktop) and `woodpecker://auth-callback` (Android) in the redirect allow-list. |
 | After Google on Android the browser lands on `127.0.0.1:<port>/callback` instead of returning to the app | `woodpecker://auth-callback` is not in **Authentication → URL Configuration → Redirect URLs**, so Supabase fell back to the Site URL. Add it, click Save, and retry sign-in; no rebuild is needed. |
 | Android returns from the browser but the app stays signed out | Check that the project accepts `woodpecker://auth-callback`, that the Android APK was built after the deep-link plugin was added, and that no other app intercepts the `woodpecker` scheme. |

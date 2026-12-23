@@ -19,7 +19,7 @@ pub enum ChapterKind {
     Exercises,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CourseItem {
     /// Exercise name from the PGN ("Exercise 12", "Fork", …).
     pub name: String,
@@ -47,7 +47,7 @@ impl CourseItem {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Chapter {
     pub name: String,
     pub kind: ChapterKind,
@@ -66,7 +66,7 @@ impl Chapter {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Course {
     pub name: String,
     pub source: String,

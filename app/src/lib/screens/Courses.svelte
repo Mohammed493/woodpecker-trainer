@@ -232,7 +232,8 @@
         <li>Pick a chapter here and start cycle 1 against the 12 s/position target.</li>
       </ol>
       <p class="muted small">
-        The book PGN stays on your machine. Nothing from the book is bundled or uploaded.
+        Nothing from the book is bundled. Your imported PGN stays on this device unless you
+        sign in to sync, in which case it is stored only in your private account row.
       </p>
     </div>
   {/if}

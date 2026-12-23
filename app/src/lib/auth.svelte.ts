@@ -1,5 +1,14 @@
 import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
-import { isAndroid, isTauri, oauthBegin, oauthCancel, oauthWait } from './backend';
+import {
+  exportCourses,
+  importCourses,
+  isAndroid,
+  isTauri,
+  oauthBegin,
+  oauthCancel,
+  oauthWait,
+  type SyncCourseRecord,
+} from './backend';
 import {
   app,
   type HistoryEntry,
@@ -17,14 +26,45 @@ const MOBILE_REDIRECT = 'woodpecker://auth-callback';
 const MOBILE_TIMEOUT_MS = 5 * 60 * 1000;
 const HANDLED_CALLBACK_KEY = 'wt.oauth.handled';
 
-/** Everything that follows the account across devices. Board settings stay local. */
+/**
+ * Everything that follows the account across devices: training progress plus the
+ * imported Woodpecker courses (positions, lines, comments). Board settings and the
+ * unfinished session stay local.
+ */
 export interface SyncBlob {
   progress: Record<string, PuzzleProgress>;
   history: HistoryEntry[];
   cycles: CycleRecord[];
   sets: SavedSet[];
   streakDays: string[];
+  courses: SyncCourseRecord[];
   savedAt: number;
+}
+
+/** Courses are matched case-insensitively by title, mirroring the file name. */
+function courseKey(entry: SyncCourseRecord): string {
+  return entry.course.name.trim().toLowerCase();
+}
+
+function normalizeCourses(value: unknown): SyncCourseRecord[] {
+  if (!Array.isArray(value)) return [];
+  const out: SyncCourseRecord[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as { course?: unknown; modifiedAt?: unknown };
+    const course = record.course;
+    if (!course || typeof course !== 'object') continue;
+    const shape = course as { name?: unknown; chapters?: unknown };
+    if (typeof shape.name !== 'string' || !shape.name.trim() || !Array.isArray(shape.chapters)) continue;
+    out.push({
+      course: course as SyncCourseRecord['course'],
+      modifiedAt:
+        typeof record.modifiedAt === 'number' && Number.isFinite(record.modifiedAt)
+          ? record.modifiedAt
+          : 0,
+    });
+  }
+  return out;
 }
 
 interface SyncStamp {
@@ -73,15 +113,25 @@ function writeHandledCallback(url: string): void {
   }
 }
 
-function localBlob(): SyncBlob {
+function localBlob(courses: SyncCourseRecord[]): SyncBlob {
   return {
     progress: clone(app.progress),
     history: clone(app.history),
     cycles: clone(app.cycles),
     sets: clone(app.sets),
     streakDays: [...app.streakDays],
+    courses,
     savedAt: Date.now(),
   };
+}
+
+async function localCourses(): Promise<SyncCourseRecord[]> {
+  try {
+    return await exportCourses();
+  } catch (error) {
+    console.warn('[auth] could not read local courses for sync', error);
+    return [];
+  }
 }
 
 function applyBlob(blob: SyncBlob): void {
@@ -107,6 +157,7 @@ function normalizeBlob(raw: unknown): SyncBlob | null {
     streakDays: Array.isArray(value.streakDays)
       ? value.streakDays.filter((day): day is string => typeof day === 'string')
       : [],
+    courses: normalizeCourses(value.courses),
     savedAt: typeof value.savedAt === 'number' ? value.savedAt : 0,
   };
 }
@@ -145,12 +196,22 @@ function mergeBlobs(local: SyncBlob, remote: SyncBlob | null): SyncBlob {
   for (const set of remote.sets) sets.set(set.id, set);
   for (const set of local.sets) sets.set(set.id, set);
 
+  // Courses are immutable imports with their own file timestamps; newest title wins.
+  const courses = new Map<string, SyncCourseRecord>();
+  for (const entry of remote.courses) courses.set(courseKey(entry), entry);
+  for (const entry of local.courses) {
+    const key = courseKey(entry);
+    const previous = courses.get(key);
+    if (!previous || entry.modifiedAt >= previous.modifiedAt) courses.set(key, entry);
+  }
+
   return {
     progress,
     history: [...history.values()].sort((a, b) => b.at - a.at).slice(0, 60),
     cycles: [...cycles.values()].sort((a, b) => a.finishedAt - b.finishedAt).slice(-400),
     sets: [...sets.values()].slice(-30),
     streakDays: [...new Set([...remote.streakDays, ...local.streakDays])].sort().slice(-400),
+    courses: [...courses.values()],
     savedAt: Date.now(),
   };
 }
@@ -459,9 +520,21 @@ export class AuthState {
       if (error) throw error;
 
       const remote = normalizeBlob((data as { data?: unknown } | null)?.data);
+      const localCourseList = await localCourses();
       // Snapshot local work after the round trip so nothing solved meanwhile is dropped.
-      const merged = mergeBlobs(localBlob(), remote);
+      const merged = mergeBlobs(localBlob(localCourseList), remote);
       applyBlob(merged);
+
+      // Install courses this device does not have (or has an older copy of).
+      const localByKey = new Map(localCourseList.map((entry) => [courseKey(entry), entry]));
+      const toInstall = (remote?.courses ?? []).filter((incoming) => {
+        const local = localByKey.get(courseKey(incoming));
+        return !local || incoming.modifiedAt > local.modifiedAt;
+      });
+      if (toInstall.length > 0) {
+        const installed = await importCourses(toInstall);
+        if (installed > 0) await app.loadLibrary();
+      }
 
       const { error: writeError } = await client.from(TABLE).upsert({
         user_id: userId,

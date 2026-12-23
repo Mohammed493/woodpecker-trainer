@@ -181,6 +181,24 @@ export async function importCourseUrl(url: string, name?: string): Promise<Cours
   return call<CourseSummary>('import_course_url', { url, name });
 }
 
+/** A locally installed course plus its modification time, for private cloud sync. */
+export interface SyncCourseRecord {
+  course: RawCourse;
+  modifiedAt: number;
+}
+
+/** Every installed course as serialized data, so another device can recreate it. */
+export async function exportCourses(): Promise<SyncCourseRecord[]> {
+  if (!isTauri) return [];
+  return call<SyncCourseRecord[]>('export_courses');
+}
+
+/** Install courses from the private cloud row; returns how many files were written. */
+export async function importCourses(courses: SyncCourseRecord[]): Promise<number> {
+  if (!isTauri || courses.length === 0) return 0;
+  return call<number>('import_courses', { courses });
+}
+
 export async function openCourse(path: string): Promise<Course> {
   const raw = await call<RawCourse>(`open_course`, { path });
   return {

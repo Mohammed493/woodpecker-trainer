@@ -69,8 +69,14 @@ system browser through a custom-scheme deep link instead of the desktop's loopba
   browser was open, the cold-start callback is read with `getCurrent()`.
 - The mobile capability includes `deep-link:default`; `opener:default` (from
   `capabilities/default.json`) opens the system browser.
-- The Supabase project accepts both `woodpecker://auth-callback` and the desktop loopback
-  redirect; if you restrict redirect URLs in the dashboard, add this one.
+- The Supabase project's **Authentication → URL Configuration → Redirect URLs** allow-list must
+  contain both `woodpecker://auth-callback` and `http://127.0.0.1:*/callback`. Without the
+  first entry Supabase silently falls back to the Site URL after Google, which now looks like
+  a `127.0.0.1` page in the phone browser instead of returning to the app.
+- Sync carries imported Woodpecker courses (chapters, exercises, lines and comments) in the
+  same private account row as progress, so signing in on a fresh phone installs them locally.
+  The desktop app must be on 0.5.0 or newer for its courses to be uploaded; older builds do
+  not include the `courses` field.
 - `app/.env.local` must be present when building, because the Supabase URL and anon key are
   compiled in. No app version bump is required to build a local APK, but a new GitHub release
   (with a new `versionCode`) is needed for installed phones to receive it in-app.
