@@ -77,6 +77,10 @@ system browser through a custom-scheme deep link instead of the desktop's loopba
   same private account row as progress, so signing in on a fresh phone installs them locally.
   The desktop app must be on 0.5.0 or newer for its courses to be uploaded; older builds do
   not include the `courses` field.
+- Unfinished and paused sessions sync in the same row (0.6.0+). Play part of a pass on the
+  desktop (or press **Sync now** there), then sync on the phone: **Home** offers **Continue**
+  or **Paused sessions**, and finishing there records the cycle. Resume a given pass on one
+  device at a time; active sessions are last-write-wins.
 - `app/.env.local` must be present when building, because the Supabase URL and anon key are
   compiled in. No app version bump is required to build a local APK, but a new GitHub release
   (with a new `versionCode`) is needed for installed phones to receive it in-app.

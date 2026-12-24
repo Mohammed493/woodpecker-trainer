@@ -182,7 +182,11 @@ interface Persisted {
   streak: { days: string[]; current: number };
   journal: Record<string, DayStats>;
   session: Session | null;
+  /** When the active session last changed; newest change wins across devices. */
+  sessionUpdatedAt: number;
   parked: ParkedSession[];
+  /** Parked session ids removed locally, with the removal time, so sync can't restore them. */
+  parkedRemoved: Record<string, number>;
 }
 
 const DEFAULTS: Settings = {
@@ -205,7 +209,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isSession(value: unknown): value is Session {
+export function isSession(value: unknown): value is Session {
   return (
     isRecord(value) &&
     typeof value.label === 'string' &&
@@ -215,7 +219,7 @@ function isSession(value: unknown): value is Session {
   );
 }
 
-function isParkedSession(value: unknown): value is ParkedSession {
+export function isParkedSession(value: unknown): value is ParkedSession {
   return (
     isSession(value) &&
     typeof (value as ParkedSession).id === 'string' &&
@@ -240,6 +244,15 @@ function sanitizeJournal(value: unknown): Record<string, DayStats> {
   return out;
 }
 
+function sanitizeRemoved(value: unknown): Record<string, number> {
+  if (!isRecord(value)) return {};
+  const out: Record<string, number> = {};
+  for (const [id, at] of Object.entries(value)) {
+    if (typeof at === 'number' && Number.isFinite(at)) out[id] = at;
+  }
+  return out;
+}
+
 class AppState {
   route = $state<Route>('home');
   settings = $state<Settings>({ ...DEFAULTS });
@@ -251,8 +264,14 @@ class AppState {
   /** Per-day attempt counters for quests. Local to this device. */
   journal = $state<Record<string, DayStats>>({});
   session = $state<Session | null>(null);
+  /** Timestamp of the latest active-session change, used to merge across devices. */
+  sessionUpdatedAt = $state(0);
   /** Sessions set aside when another one started; resumable from Home and Courses. */
   parked = $state<ParkedSession[]>([]);
+  /** Removed parked-session ids with timestamps, synced as deletion markers. */
+  parkedRemoved = $state<Record<string, number>>({});
+  /** Set by `AuthState` so session changes schedule a cloud sync. */
+  onWorkChanged: (() => void) | null = null;
   summary = $state<{
     label: string;
     kind: Session['kind'];
@@ -296,7 +315,9 @@ class AppState {
       streak: { days: this.streakDays, current: this.currentStreak },
       journal: this.journal,
       session: this.session,
+      sessionUpdatedAt: this.sessionUpdatedAt,
       parked: this.parked,
+      parkedRemoved: this.parkedRemoved,
     };
   }
 
@@ -324,7 +345,30 @@ class AppState {
     this.streakDays = Array.isArray(data.streak?.days) ? data.streak.days : [];
     this.journal = sanitizeJournal(data.journal);
     this.session = isSession(data.session) ? data.session : null;
+    // Snapshots saved before session sync have no timestamp: treat an existing
+    // session as current so it is uploaded rather than discarded on next sync.
+    this.sessionUpdatedAt =
+      typeof data.sessionUpdatedAt === 'number' && Number.isFinite(data.sessionUpdatedAt)
+        ? data.sessionUpdatedAt
+        : this.session
+          ? Date.now()
+          : 0;
     this.parked = Array.isArray(data.parked) ? data.parked.filter(isParkedSession) : [];
+    this.parkedRemoved = sanitizeRemoved(data.parkedRemoved);
+  }
+
+  private workChanged(): void {
+    this.onWorkChanged?.();
+  }
+
+  /** Remember that a parked session was resumed, finished or discarded. */
+  private removeParked(id: string): void {
+    this.parked = this.parked.filter((item) => item.id !== id);
+    const removed = { ...this.parkedRemoved, [id]: Date.now() };
+    const kept = Object.entries(removed)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 100);
+    this.parkedRemoved = Object.fromEntries(kept);
   }
 
   save(): void {
@@ -623,9 +667,11 @@ class AppState {
       targetMs,
       ...extras,
     };
+    this.sessionUpdatedAt = Date.now();
     this.summary = null;
     this.route = 'train';
     this.save();
+    this.workChanged();
   }
 
   /**
@@ -663,7 +709,7 @@ class AppState {
   resumeParked(id: string): void {
     const entry = this.parked.find((item) => item.id === id);
     if (!entry) return;
-    this.parked = this.parked.filter((item) => item.id !== id);
+    this.removeParked(id);
     this.parkCurrent();
     this.session = {
       kind: entry.kind,
@@ -678,14 +724,17 @@ class AppState {
       course: entry.course,
       chapter: entry.chapter,
     };
+    this.sessionUpdatedAt = Date.now();
     this.summary = null;
     this.route = 'train';
     this.save();
+    this.workChanged();
   }
 
   discardParked(id: string): void {
-    this.parked = this.parked.filter((item) => item.id !== id);
+    this.removeParked(id);
     this.save();
+    this.workChanged();
   }
 
   /** The set-aside pass over a book chapter, if any. */
@@ -731,15 +780,25 @@ class AppState {
     if (this.session) this.route = 'train';
   }
 
+  /** Mark the active session as changed after the trainer advances a position. */
+  touchSession(): void {
+    if (!this.session) return;
+    this.sessionUpdatedAt = Date.now();
+    this.save();
+    this.workChanged();
+  }
+
   /** Record one attempt. The cursor is advanced by the trainer, not here. */
   record(attempt: Attempt): void {
     const session = this.session;
     if (!session) return;
     session.results.push(attempt);
+    this.sessionUpdatedAt = Date.now();
     const puzzle = session.items.find((item) => item.id === attempt.puzzleId);
     this.applyProgress(attempt, puzzle?.themes);
     this.touchJournal(attempt);
     this.save();
+    this.workChanged();
   }
 
   /** Update today's quest counters. */
@@ -863,13 +922,17 @@ class AppState {
       cycle,
     };
     this.session = null;
+    this.sessionUpdatedAt = Date.now();
     this.route = 'summary';
     this.save();
+    this.workChanged();
   }
 
   abandon(): void {
     this.session = null;
+    this.sessionUpdatedAt = Date.now();
     this.save();
+    this.workChanged();
     this.route = 'home';
   }
 

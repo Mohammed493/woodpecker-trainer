@@ -70,7 +70,7 @@ export interface Session {
 
 /**
  * A session set aside when another one starts, so a Woodpecker cycle survives a
- * detour through a Lichess drill (and an app restart). Local to this device.
+ * detour through a Lichess drill, an app restart, or moving to another device.
  */
 export interface ParkedSession extends Session {
   /** Stable id for resume/discard actions. */

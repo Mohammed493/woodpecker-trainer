@@ -11,11 +11,14 @@ import {
 } from './backend';
 import {
   app,
+  isParkedSession,
+  isSession,
+  MAX_PARKED_SESSIONS,
   type HistoryEntry,
   type PuzzleProgress,
   type SavedSet,
 } from './stores.svelte';
-import type { CycleRecord } from './types';
+import type { CycleRecord, ParkedSession, Session as WorkSession } from './types';
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
@@ -27,9 +30,10 @@ const MOBILE_TIMEOUT_MS = 5 * 60 * 1000;
 const HANDLED_CALLBACK_KEY = 'wt.oauth.handled';
 
 /**
- * Everything that follows the account across devices: training progress plus the
- * imported Woodpecker courses (positions, lines, comments). Board settings and the
- * unfinished session stay local.
+ * Everything that follows the account across devices: training progress, the
+ * imported Woodpecker courses (positions, lines, comments) and the unfinished
+ * session plus paused sessions, so a pass can continue on another device. Board
+ * settings, journal counters and Lichess packs stay local.
  */
 export interface SyncBlob {
   progress: Record<string, PuzzleProgress>;
@@ -38,7 +42,20 @@ export interface SyncBlob {
   sets: SavedSet[];
   streakDays: string[];
   courses: SyncCourseRecord[];
+  session: WorkSession | null;
+  sessionUpdatedAt: number;
+  parked: ParkedSession[];
+  parkedRemoved: Record<string, number>;
   savedAt: number;
+}
+
+function normalizeRemoved(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, number> = {};
+  for (const [id, at] of Object.entries(value)) {
+    if (typeof at === 'number' && Number.isFinite(at)) out[id] = at;
+  }
+  return out;
 }
 
 /** Courses are matched case-insensitively by title, mirroring the file name. */
@@ -121,6 +138,10 @@ function localBlob(courses: SyncCourseRecord[]): SyncBlob {
     sets: clone(app.sets),
     streakDays: [...app.streakDays],
     courses,
+    session: clone(app.session),
+    sessionUpdatedAt: app.sessionUpdatedAt,
+    parked: clone(app.parked),
+    parkedRemoved: { ...app.parkedRemoved },
     savedAt: Date.now(),
   };
 }
@@ -140,6 +161,10 @@ function applyBlob(blob: SyncBlob): void {
   app.cycles = blob.cycles;
   app.sets = blob.sets;
   app.streakDays = blob.streakDays;
+  app.session = blob.session ? clone(blob.session) : null;
+  app.sessionUpdatedAt = blob.sessionUpdatedAt;
+  app.parked = clone(blob.parked);
+  app.parkedRemoved = { ...blob.parkedRemoved };
   app.save();
 }
 
@@ -158,6 +183,13 @@ function normalizeBlob(raw: unknown): SyncBlob | null {
       ? value.streakDays.filter((day): day is string => typeof day === 'string')
       : [],
     courses: normalizeCourses(value.courses),
+    session: isSession(value.session) ? value.session : null,
+    sessionUpdatedAt:
+      typeof value.sessionUpdatedAt === 'number' && Number.isFinite(value.sessionUpdatedAt)
+        ? value.sessionUpdatedAt
+        : 0,
+    parked: Array.isArray(value.parked) ? value.parked.filter(isParkedSession) : [],
+    parkedRemoved: normalizeRemoved(value.parkedRemoved),
     savedAt: typeof value.savedAt === 'number' ? value.savedAt : 0,
   };
 }
@@ -205,6 +237,33 @@ function mergeBlobs(local: SyncBlob, remote: SyncBlob | null): SyncBlob {
     if (!previous || entry.modifiedAt >= previous.modifiedAt) courses.set(key, entry);
   }
 
+  // In-progress work: one active session (the most recent change wins) and a
+  // small set of paused sessions. Paused sessions merge by id; deletions carry
+  // tombstones so a finish, resume or discard is not undone by another device.
+  const useLocalSession = local.sessionUpdatedAt >= remote.sessionUpdatedAt;
+  const session = useLocalSession ? local.session : remote.session;
+  const sessionUpdatedAt = Math.max(local.sessionUpdatedAt, remote.sessionUpdatedAt);
+
+  const parkedById = new Map<string, ParkedSession>();
+  for (const entry of [...remote.parked, ...local.parked]) {
+    const previous = parkedById.get(entry.id);
+    if (!previous || entry.parkedAt >= previous.parkedAt) parkedById.set(entry.id, entry);
+  }
+  const removedAt = new Map<string, number>();
+  for (const source of [remote.parkedRemoved, local.parkedRemoved]) {
+    for (const [id, at] of Object.entries(source)) {
+      if (at > (removedAt.get(id) ?? 0)) removedAt.set(id, at);
+    }
+  }
+  const parked = [...parkedById.values()]
+    .filter((entry) => entry.parkedAt > (removedAt.get(entry.id) ?? 0))
+    .sort((a, b) => b.parkedAt - a.parkedAt)
+    .slice(0, MAX_PARKED_SESSIONS);
+  const parkedRemoved: Record<string, number> = {};
+  for (const [id, at] of [...removedAt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 100)) {
+    parkedRemoved[id] = at;
+  }
+
   return {
     progress,
     history: [...history.values()].sort((a, b) => b.at - a.at).slice(0, 60),
@@ -212,6 +271,10 @@ function mergeBlobs(local: SyncBlob, remote: SyncBlob | null): SyncBlob {
     sets: [...sets.values()].slice(-30),
     streakDays: [...new Set([...remote.streakDays, ...local.streakDays])].sort().slice(-400),
     courses: [...courses.values()],
+    session,
+    sessionUpdatedAt,
+    parked,
+    parkedRemoved,
     savedAt: Date.now(),
   };
 }
@@ -302,6 +365,11 @@ export class AuthState {
   init(): void {
     if (this.started) return;
     this.started = true;
+    // Starting, advancing, pausing or finishing a session pushes it to the account
+    // (debounced) so another device can pick the pass up from Home.
+    app.onWorkChanged = () => {
+      if (this.session) this.scheduleSync(1500);
+    };
     const stamp = readStamp();
     this.lastSyncedAt = stamp?.at ?? null;
 

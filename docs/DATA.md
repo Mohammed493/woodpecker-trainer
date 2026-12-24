@@ -251,7 +251,7 @@ training item, so a pack upgrade cannot corrupt progress.
 - Restore replaces local state and calls `save()`; the next sync merges the restored state with
   the account snapshot.
 
-## 7. Cloud sync of courses
+## 7. Cloud sync of courses and sessions
 
 Imported courses are stored on disk as `.wcourse` SQLite files and are included in the optional
 private Supabase snapshot (`public.progress.data.courses`) so a signed-in phone gets the same
@@ -262,3 +262,10 @@ installing a remote course writes a `.wcourse` file and restores that timestamp 
 converge without re-uploading unchanged files. No schema migration is needed because courses
 live inside the existing JSONB `data` column. Installed Lichess packs remain device-local:
 they are large third-party databases and are never uploaded.
+
+The snapshot also carries the active session (`session`, `sessionUpdatedAt`) and paused
+sessions (`parked`, plus a `parkedRemoved` tombstone map). The active session is the side with
+the newest `sessionUpdatedAt`; a finish or discard stores `null` with a fresh timestamp so the
+clear reaches other devices. Paused sessions merge by id, ignore ids newer in `parkedRemoved`,
+and keep the newest five. Each session embeds its own puzzles (FEN, solution line, comments,
+preamble), so resuming works before or without the matching course file.

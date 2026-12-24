@@ -12,10 +12,11 @@ snapshot row per account.
 |---|---|
 | Puzzle progress (attempts, due dates, streaks) | Board coordinates, animation, sounds |
 | Session history | Installed Lichess puzzle packs |
-| Woodpecker cycle records | Current unfinished and paused sessions |
-| Saved drill sets | Journal / daily quest counters |
-| Streak days | App version, settings |
+| Woodpecker cycle records | Journal / daily quest counters |
+| Saved drill sets | App version, settings |
+| Streak days | |
 | Imported courses (positions, lines, comments) | |
+| Unfinished and paused sessions (positions, cursor, attempts) | |
 
 Courses are serialized into the same private `progress` row as the rest of the snapshot, so a
 device that signs in gets the imported Woodpecker PGN, its chapters, exercise comments and
@@ -23,6 +24,15 @@ preamble, and the synced cycle records line up with their chapters again. Signin
 remove already-installed courses; they stay on the device like any other local course. Nothing
 is uploaded unless you sign in, and row-level security keeps the row visible only to its
 owner.
+
+The active session and up to five paused sessions also travel in the row. Start or play part
+of a Woodpecker pass on the desktop, let it sync, and the phone's **Home** shows **Continue**
+or **Paused sessions**; resume it there and finish the cycle on the phone. Attempts already
+recorded count toward the session total, and finishing on either device records the cycle and
+propagates back. Active-session changes are last-write-wins by timestamp, so only continue a
+session on one device at a time (the other device drops its stale copy on its next sync).
+Paused sessions merge by id, and a small tombstone list stops a resumed, finished or
+discarded paused session from reappearing from another device.
 
 The client merges before writing:
 
@@ -34,10 +44,14 @@ The client merges before writing:
 - Courses: matched by title; the copy with the newer file timestamp wins, ties keep local.
   Installing a remote course preserves its timestamp so devices converge instead of
   re-uploading each other's files.
+- Active session: the side with the newer `sessionUpdatedAt` wins (including a finish or
+  discard, which clears it). Paused sessions: union by id minus torn-down ids, newest five
+  kept.
 
 This avoids double-counting attempts while keeping work from both devices. Sync runs on
-sign-in, on launch, from **Settings → Account → Sync now**, after a course import, and in the
-background after a session ends.
+sign-in, on launch, from **Settings → Account → Sync now**, after a course import, a few
+seconds after session work changes (start, attempt, advance, pause, finish, discard), and in
+the background after a session ends.
 
 ## Supabase setup
 

@@ -201,9 +201,14 @@
     app.streakDays = [];
     app.journal = {};
     app.session = null;
+    app.sessionUpdatedAt = Date.now();
+    const removed: Record<string, number> = { ...app.parkedRemoved };
+    for (const entry of app.parked) removed[entry.id] = Date.now();
+    app.parkedRemoved = removed;
     app.parked = [];
     app.summary = null;
     app.save();
+    auth.scheduleSync();
     app.notify('Progress cleared');
   }
 
@@ -255,14 +260,14 @@
       </div>
       <p class="muted small">
         {#if auth.syncing}
-          Syncing courses and progress…
+          Syncing courses, sessions and progress…
         {:else if auth.lastSyncedAt}
           Last synced {new Date(auth.lastSyncedAt).toLocaleString()}
         {:else}
           Not synced yet
         {/if}
-        · Courses, progress, cycles, saved sets and streaks sync. Board settings and the open
-        session stay on this device.
+        · Courses, progress, cycles, saved sets, streaks and in-progress or paused sessions sync.
+        Board settings stay on this device.
       </p>
       {#if auth.syncError}
         <p class="error small">{auth.syncError}</p>
@@ -277,8 +282,8 @@
       </div>
     {:else}
       <p class="muted">
-        Sign in with Google to keep courses and training progress in sync across devices. Training
-        works fully offline without an account.
+        Sign in with Google to keep courses, training progress and unfinished sessions in sync
+        across devices. Training works fully offline without an account.
       </p>
       {#if auth.available}
         {#if auth.waiting}

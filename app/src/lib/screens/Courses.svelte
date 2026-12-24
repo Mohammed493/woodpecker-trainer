@@ -232,8 +232,9 @@
         <li>Pick a chapter here and start cycle 1 against the 12 s/position target.</li>
       </ol>
       <p class="muted small">
-        Nothing from the book is bundled. Your imported PGN stays on this device unless you
-        sign in to sync, in which case it is stored only in your private account row.
+        Nothing from the book is bundled. If you sign in, imported courses, progress and
+        unfinished sessions sync through your private account row; signed out, they stay on
+        this device.
       </p>
     </div>
   {/if}

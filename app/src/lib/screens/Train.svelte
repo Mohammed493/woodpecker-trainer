@@ -19,7 +19,7 @@
       return;
     }
     current.index += 1;
-    app.save();
+    app.touchSession();
   }
 
   function endSession(): void {
@@ -27,7 +27,7 @@
   }
 
   function backHome(): void {
-    if (app.session) app.save();
+    if (app.session) app.touchSession();
     app.route = 'home';
   }
 </script>
