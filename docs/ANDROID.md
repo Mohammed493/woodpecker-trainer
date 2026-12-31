@@ -81,6 +81,9 @@ system browser through a custom-scheme deep link instead of the desktop's loopba
   desktop (or press **Sync now** there), then sync on the phone: **Home** offers **Continue**
   or **Paused sessions**, and finishing there records the cycle. Resume a given pass on one
   device at a time; active sessions are last-write-wins.
+- Switching back to an already-open app triggers a silent catch-up sync on Android activity
+  resume (as well as on launch and **Sync now**), so changes made on desktop while the app sat
+  in the background appear without restarting it.
 - `app/.env.local` must be present when building, because the Supabase URL and anon key are
   compiled in. No app version bump is required to build a local APK, but a new GitHub release
   (with a new `versionCode`) is needed for installed phones to receive it in-app.

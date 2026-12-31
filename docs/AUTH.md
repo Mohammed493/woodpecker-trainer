@@ -49,9 +49,10 @@ The client merges before writing:
   kept.
 
 This avoids double-counting attempts while keeping work from both devices. Sync runs on
-sign-in, on launch, from **Settings → Account → Sync now**, after a course import, a few
-seconds after session work changes (start, attempt, advance, pause, finish, discard), and in
-the background after a session ends.
+sign-in, on launch, when the app returns to the foreground (window focus/visibility on desktop,
+Android activity resume, throttled to once every few seconds), from **Settings → Account →
+Sync now**, after a course import, a few seconds after session work changes (start, attempt,
+advance, pause, finish, discard), and in the background after a session ends.
 
 ## Supabase setup
 

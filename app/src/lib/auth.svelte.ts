@@ -325,6 +325,8 @@ export class AuthState {
   private started = false;
   private pendingSync: Promise<void> | null = null;
   private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private resumeListenersBound = false;
+  private lastResumeSyncAt = 0;
   private pendingCallback: {
     resolve: (url: string) => void;
     reject: (error: Error) => void;
@@ -373,6 +375,7 @@ export class AuthState {
     const stamp = readStamp();
     this.lastSyncedAt = stamp?.at ?? null;
 
+    this.bindResumeSync();
     if (this.mobile) void this.initMobileDeepLinks();
 
     const client = this.client;
@@ -388,6 +391,40 @@ export class AuthState {
         void this.syncProgress({ silent: true });
       }
     });
+  }
+
+  /**
+   * Returning to an already-open app (or browser tab) pulls changes made on
+   * another device. Desktop fires visibility/focus; Android also gets Tauri's
+   * WINDOW_RESUMED event when the activity comes back from the background.
+   */
+  private bindResumeSync(): void {
+    if (this.resumeListenersBound) return;
+    this.resumeListenersBound = true;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.syncOnResume();
+      });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', () => this.syncOnResume());
+    }
+    if (isTauri) {
+      void import('@tauri-apps/api/event')
+        .then(({ listen, TauriEvent }) =>
+          listen(TauriEvent.WINDOW_RESUMED, () => this.syncOnResume()),
+        )
+        .catch((error) => console.warn('[auth] resume listener unavailable', error));
+    }
+  }
+
+  /** Debounced catch-up sync; skipped while signing in or already syncing. */
+  private syncOnResume(): void {
+    if (!this.session || this.busy || this.waiting) return;
+    const now = Date.now();
+    if (now - this.lastResumeSyncAt < 3000) return;
+    this.lastResumeSyncAt = now;
+    void this.syncProgress({ silent: true });
   }
 
   async signInWithGoogle(): Promise<void> {
